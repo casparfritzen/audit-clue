@@ -2,7 +2,21 @@
 
 Audit Clue traces suspicious general-ledger entries back to the person who acted, the verbatim document exhibit that proves it, and the company policy that could clear them. ClickHouse Cloud ran three forensic aggregations on **1.08 million ledger rows in 3.16 seconds**, and our Gemini 4 investigator workflow found **59 of 60 culprits with zero wrong accusations** across three blind companies.
 
-**[Live Jury Walkthrough](https://bbh26-warroom-540563312067.europe-west1.run.app/jury)** · **[2-Minute Video Demo (Loom)](https://www.loom.com/share/7f5b6dd6965746d2adcdca1ccaa76050)** · **[System Architecture](Design.md)** · **[Wire Contract](CONTRACT.md)** · **[Security Report](docs/SECURITY.md)**
+<p>
+  <a href="https://bbh26-warroom-540563312067.europe-west1.run.app/workbench/">
+    <img src="https://img.shields.io/badge/LAUNCH_LIVE_AUDIT_CLUE_WORKBENCH_%E2%86%92-16a34a?style=for-the-badge" alt="Launch Live Audit Clue Workbench" height="44" />
+  </a>
+  &nbsp;
+  <a href="https://bbh26-warroom-540563312067.europe-west1.run.app/jury">
+    <img src="https://img.shields.io/badge/LIVE_JURY_WALKTHROUGH-111827?style=for-the-badge" alt="Live Jury Walkthrough" height="44" />
+  </a>
+  &nbsp;
+  <a href="https://www.loom.com/share/7f5b6dd6965746d2adcdca1ccaa76050">
+    <img src="https://img.shields.io/badge/2--MIN_VIDEO_DEMO_(LOOM)-4f46e5?style=for-the-badge" alt="2-Min Video Demo (Loom)" height="44" />
+  </a>
+</p>
+
+**[Live App (/workbench)](https://bbh26-warroom-540563312067.europe-west1.run.app/workbench/)** · **[Live Jury Walkthrough](https://bbh26-warroom-540563312067.europe-west1.run.app/jury)** · **[2-Minute Video Demo (Loom)](https://www.loom.com/share/7f5b6dd6965746d2adcdca1ccaa76050)** · **[System Architecture](Design.md)** · **[Wire Contract](CONTRACT.md)** · **[Security Report](docs/SECURITY.md)**
 
 ![5 partner technologies](https://img.shields.io/badge/partners-5-24384b)
 ![279 regression tests passed](https://img.shields.io/badge/regression_tests-279_passed-23684d)
