@@ -130,7 +130,7 @@ class HealthResponse(_Wire):
 
 
 class OverviewResponse(_Wire):
-    dataset: DatasetName
+    dataset: Annotated[str, Field(pattern=r"^(?:practice|final|case-[0-9a-f]{16})$")]
     ledger_rows: int
     unique_entries: int
     usage: dict[str, Any] | None

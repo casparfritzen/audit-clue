@@ -16,8 +16,8 @@ from evals.practice_cases import EVENT_TABLE, ClickHousePracticeCaseStore, initi
 from evals.test_hydrogen_intake import DOCUMENTS, MODEL, PRACTICE_DEMO, MemoryStore, _expect_error, _local_client, _result
 
 CASE = "/api/intake/practice-cases/" + "2" * 32
-INVOICE_ENTRY = ("GJ-2025-0000009", "JEL-00000357")
-PAYMENT_ENTRY = ("GJ-2025-0000399", "JEL-00001222")
+INVOICE_ENTRY = ("GJ-2095-0000009", "JEL-00000357")
+PAYMENT_ENTRY = ("GJ-2095-0000399", "JEL-00001222")
 MEMO = "AP pymt - Ostiton Seals Inc inv IN182263"
 SIGNOFF = {"revision": 3, "auditor": "Jordan Auditor", "note": "Checked both original PDFs."}
 LEDGER_ROWS = [

@@ -2,6 +2,7 @@
 import { ApiError, TransportError } from "../api/client";
 import { uploadIntakeDocument, type IntakeDocument, type IntakeDocumentType } from "../api/intake";
 import { CONNECTED_INTAKE } from "../config";
+import type { CaseDatasetKey } from "../types/contract";
 import { archiveMembers, expandArchiveMember } from "../utils/zipArchive";
 
 export { supportsConnectedIntake } from "../api/intake";
@@ -63,6 +64,10 @@ export interface ImportedCase {
   refNo: string;
   importedAt: string;
   fileList: ImportedEvidence[];
+  /** Server dataset holding this case's mined schemes; absent when mining did not run or failed. */
+  minedDataset?: CaseDatasetKey;
+  /** Why the case has no mined schemes, shown in place of the scheme queue. */
+  miningNote?: string;
 }
 
 const ROLE_PATTERNS: ReadonlyArray<readonly [EvidenceRole, RegExp]> = [
@@ -160,6 +165,23 @@ const ARCHIVE_MEDIA_TYPES: Readonly<Record<string, string>> = {
   json: "application/json", xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 };
 
+/** Original archive path of each expanded member, used to rebuild `records/` for scheme mining. */
+const ARCHIVE_PATHS = new WeakMap<File, string>();
+const CASE_RECORD_EXTENSIONS = /^(csv|html|htm|pdf|txt|eml|png|jpg|jpeg)$/;
+
+/**
+ * Returns where a file goes in an uploaded case (`ledger.csv.gz`, `ledger.csv` or `records/<path>`),
+ * or `null` when the scanner cannot use it. ZIP members keep their folders, which the scanner reads
+ * to tell record kinds apart.
+ */
+export function caseUploadPath(evidence: Pick<ImportedEvidence, "file" | "role">): string | null {
+  const ext = evidenceExtension(evidence.file.name);
+  if (evidence.role === "ledger") return ext === "gz" ? "ledger.csv.gz" : ext === "csv" ? "ledger.csv" : null;
+  if (!CASE_RECORD_EXTENSIONS.test(ext)) return null;
+  const path = ARCHIVE_PATHS.get(evidence.file) ?? evidence.file.name.replace(/[^A-Za-z0-9_.[\]-]+/g, "-").replace(/^[.-]+/, "");
+  return path ? `records/${path}` : null;
+}
+
 /** Skips folder entries and operating-system metadata that archive tools add. */
 function isArchiveNoise(path: string): boolean {
   return path.endsWith("/") || path.startsWith("__MACOSX/") || path.split("/").some((part) => part.startsWith("."));
@@ -200,7 +222,9 @@ export async function expandCaseUploads(selected: readonly File[]): Promise<{ fi
           continue;
         }
         const data = await expandArchiveMember(bytes, member, "ZIP");
-        files.push(new File([data], name, { type: ARCHIVE_MEDIA_TYPES[ext], lastModified: file.lastModified }));
+        const expanded = new File([data], name, { type: ARCHIVE_MEDIA_TYPES[ext], lastModified: file.lastModified });
+        ARCHIVE_PATHS.set(expanded, member.path);
+        files.push(expanded);
         added += 1;
       }
       if (added === 0) errors.push(`${file.name} · No supported files in the archive`);

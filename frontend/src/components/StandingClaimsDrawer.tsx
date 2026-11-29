@@ -5,7 +5,7 @@
  */
 import { Loader2, X } from "lucide-react";
 import { useEffect } from "react";
-import { DATASET_LABELS } from "../config";
+import { datasetLabel } from "../config";
 import type { ClaimsSnapshot } from "../state/useWorkbench";
 import type { DatasetKey } from "../types/contract";
 import { formatClock } from "../utils/format";
@@ -57,7 +57,7 @@ export function StandingClaimsDrawer({
           <h2 id="standing-claims-title" className="text-[15.5px] font-medium whitespace-nowrap text-ink">
             Standing claims
           </h2>
-          <span className="min-w-0 truncate text-[13px] text-ink-muted">{DATASET_LABELS[dataset]}</span>
+          <span className="min-w-0 truncate text-[13px] text-ink-muted">{datasetLabel(dataset)}</span>
           <button
             type="button"
             onClick={onClose}

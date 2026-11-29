@@ -16,13 +16,13 @@ import { SignOffModal } from "./components/SignOffModal";
 import { SignOffTray } from "./components/SignOffTray";
 import { StandingClaimsDrawer } from "./components/StandingClaimsDrawer";
 import { ToastNotice, type ToastNoticeData } from "./components/ToastNotice";
-import { CHECK_ORDER, CONNECTED_INTAKE, DEFAULT_DATASET, DATASET_COMPANIES, DATASETS, DRAFT_LIMITS, HOSTED_WORKBENCH, INTAKE_HASH, MOCK_ENABLED, SIDEBAR_BOUNDS } from "./config";
+import { CHECK_ORDER, CONNECTED_INTAKE, DEFAULT_DATASET, datasetCompany, DATASETS, DRAFT_LIMITS, HOSTED_WORKBENCH, INTAKE_HASH, MOCK_ENABLED, SIDEBAR_BOUNDS } from "./config";
 import type { ImportedCase } from "./state/caseIntake";
 import { useSession } from "./state/useSession";
 import { useTheme, type Theme } from "./state/useTheme";
-import { useTray, type TrayDraft } from "./state/useTray";
+import { NO_DRAFTS, useTray, type TrayDraft } from "./state/useTray";
 import { useWorkbench } from "./state/useWorkbench";
-import type { CheckCode, DatasetKey } from "./types/contract";
+import { isCaseDataset, type CheckCode, type DatasetKey } from "./types/contract";
 import { evaluateDraft } from "./utils/draftRules";
 import { ledgerEngineLabel } from "./utils/engine";
 import { formatClock } from "./utils/format";
@@ -122,7 +122,9 @@ function Workbench({ theme, onToggleTheme, onSignOut, signOutLabel }: {
 
   const { dataset } = wb;
   const importedCase = importedCases.find((item) => item.id === importedCaseId) ?? null;
-  const drafts = tray.drafts[dataset];
+  /** An imported case whose schemes were not mined: it has local evidence only. */
+  const localCase = importedCase && !importedCase.minedDataset ? importedCase : null;
+  const drafts = tray.drafts[dataset] ?? NO_DRAFTS;
   const trayLeadIds = useMemo(() => new Set(drafts.map((item) => item.leadId)), [drafts]);
 
   const liveHealth = wb.health.status === "error" ? null : wb.health.data;
@@ -130,8 +132,9 @@ function Workbench({ theme, onToggleTheme, onSignOut, signOutLabel }: {
     (): DatasetKey[] => HOSTED_WORKBENCH ? [DEFAULT_DATASET] : liveHealth?.datasets.length ? liveHealth.datasets : [...DATASETS],
     [liveHealth]
   );
-  const pbcLocked = HOSTED_WORKBENCH || dataset === "final" && liveHealth?.locks.final_pbc === true;
-  const accuseLocked = HOSTED_WORKBENCH || dataset === "final" && liveHealth?.locks.final_accuse === true;
+  // Uploaded cases have no Cortea account: PBC pulls and accusations never apply to them.
+  const pbcLocked = HOSTED_WORKBENCH || isCaseDataset(dataset) || dataset === "final" && liveHealth?.locks.final_pbc === true;
+  const accuseLocked = HOSTED_WORKBENCH || isCaseDataset(dataset) || dataset === "final" && liveHealth?.locks.final_accuse === true;
 
   const bootCalls = useMemo(
     () => [
@@ -174,7 +177,7 @@ function Workbench({ theme, onToggleTheme, onSignOut, signOutLabel }: {
   }, [wb.leads.data]);
   const evidenceScope: EvidenceScope = importedCase
     ? { kind: "imported", caseData: importedCase }
-    : { kind: "dataset", dataset, caseName: DATASET_COMPANIES[dataset], heldLeadIds, currentLead: lead, leadsKnown: wb.leads.data !== null };
+    : { kind: "dataset", dataset, caseName: datasetCompany(dataset), heldLeadIds, currentLead: lead, leadsKnown: wb.leads.data !== null };
   const evidenceCount = importedCase
     ? evidenceCounts[importedCase.id] ?? importedCase.fileList.length
     : evidenceCounts[dataset] ?? (!HOSTED_WORKBENCH && heldLeadIds.length === 0 && wb.leads.status === "ready" ? 0 : null);
@@ -260,18 +263,23 @@ function Workbench({ theme, onToggleTheme, onSignOut, signOutLabel }: {
     [wb]
   );
 
-  /** Selects a local case without issuing a Practice or Final dataset action. */
-  function selectImportedCase(id: string) {
-    setImportedCaseId(id);
+  /** Selects an imported case, and loads its mined schemes when the server scanned it. */
+  function selectImportedCase(caseData: ImportedCase) {
+    setImportedCaseId(caseData.id);
     setEvidenceOpen(false);
     setDrawer(null);
     setDraftModalOpen(false);
+    if (caseData.minedDataset) {
+      setActiveQuote(null);
+      setInitialOpenEntry(null);
+      wb.switchDataset(caseData.minedDataset);
+    }
   }
 
   /** Registers the reviewed import and makes it the selected case. */
   function completeIntake(caseData: ImportedCase) {
     setImportedCases((previous) => [caseData, ...previous]);
-    selectImportedCase(caseData.id);
+    selectImportedCase(caseData);
     setIntakeView("closed");
     setIntakeReady(false);
   }
@@ -398,7 +406,7 @@ function Workbench({ theme, onToggleTheme, onSignOut, signOutLabel }: {
         else openEvidence();
         return;
       }
-      if (drawer || evidenceOpen || importedCase) return;
+      if (drawer || evidenceOpen || localCase) return;
 
       if (event.key === "/") {
         if (searchInputRef.current) {
@@ -454,7 +462,7 @@ function Workbench({ theme, onToggleTheme, onSignOut, signOutLabel }: {
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [activeDocId, closeEvidence, draftModalOpen, drawer, evidenceOpen, importedCase, intakeOpen, lead, onToggleTheme,
+  }, [activeDocId, closeEvidence, draftModalOpen, drawer, evidenceOpen, localCase, intakeOpen, lead, onToggleTheme,
     openEvidence, selectDoc, selectLead, setLeadTab, shortcutsOpen, signOff, wb.leads.data, wb.selectedLeadId]);
 
   // Combine server pull notice (takes priority when reconcile is needed) with transient local notices.
@@ -513,6 +521,7 @@ function Workbench({ theme, onToggleTheme, onSignOut, signOutLabel }: {
         availableDatasets={availableDatasets}
         importedCases={importedCases}
         importedCase={importedCase}
+        localCase={localCase}
         evidenceCount={evidenceCount}
         evidenceOpen={evidenceOpen}
         theme={theme}
@@ -550,9 +559,9 @@ function Workbench({ theme, onToggleTheme, onSignOut, signOutLabel }: {
         <header className="flex min-h-[58px] shrink-0 flex-wrap items-center gap-x-4 gap-y-1 py-1 pr-0.5 pl-3.5 max-[760px]:gap-x-1.5 max-[760px]:pl-2">
           <div className="flex min-w-0 flex-1 items-baseline gap-[10px] max-[760px]:basis-full">
             <h1 className="m-0 min-w-0 truncate text-[15.5px] font-medium text-ink">
-              {importedCase?.client ?? lead?.title ?? (offline || wb.leads.data ? "Audit Clue Workbench" : "Loading scheme…")}
+              {localCase?.client ?? lead?.title ?? (offline || wb.leads.data ? "Audit Clue Workbench" : "Loading scheme…")}
             </h1>
-            {!importedCase && !HOSTED_WORKBENCH && dataset === "final" && liveHealth ? (
+            {!localCase && !HOSTED_WORKBENCH && dataset === "final" && liveHealth ? (
               <span className="inline-flex shrink-0 items-center gap-[5px] whitespace-nowrap text-[13px] text-warn">
                 <Lock size={12} aria-hidden="true" />
                 Final · {pbcLocked ? "PBC locked" : "PBC open"} · {accuseLocked ? "accusations locked" : "accusations open"}
@@ -570,7 +579,7 @@ function Workbench({ theme, onToggleTheme, onSignOut, signOutLabel }: {
             ) : null}
           </div>
 
-          {!importedCase ? <>
+          {!localCase ? <>
           <div className="flex shrink-0 items-center gap-[2px]">
             <button
               type="button"
@@ -620,11 +629,12 @@ function Workbench({ theme, onToggleTheme, onSignOut, signOutLabel }: {
 
         <main className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-card-border bg-paper">
           <div className="flex min-h-0 flex-1 flex-col" inert={evidenceOpen}>
-          {importedCase ? (
+          {localCase ? (
             <section className="flex flex-1 flex-col items-start justify-center gap-2 p-8">
               <h2 className="font-serif text-[28px]">No schemes yet</h2>
               <p className="max-w-[440px] text-[14px] text-ink-3">
-                Imported evidence is available in this browser session. Scheme mining for uploaded cases is unavailable.
+                Imported evidence is available in this browser session.{" "}
+                {localCase.miningNote ? `Schemes were not mined: ${localCase.miningNote}` : "Schemes were not mined for this case."}
               </p>
               <button type="button" onClick={openEvidence} className="mt-2 inline-flex cursor-pointer items-center gap-2 rounded-lg bg-ink px-3.5 py-2 text-on-ink hover:bg-ink-hover">
                 <FolderOpen size={15} aria-hidden="true" /> Open Evidence
@@ -727,7 +737,7 @@ function Workbench({ theme, onToggleTheme, onSignOut, signOutLabel }: {
             </div>
           )}
 
-          {!importedCase && !evidenceOpen ? <ToastNotice notice={activeToast} onDismiss={dismissToast} /> : null}
+          {!localCase && !evidenceOpen ? <ToastNotice notice={activeToast} onDismiss={dismissToast} /> : null}
           </div>
           <EvidenceLibrary
             open={evidenceOpen}
@@ -746,7 +756,7 @@ function Workbench({ theme, onToggleTheme, onSignOut, signOutLabel }: {
         <SignOffTray
           dataset={dataset}
           drafts={drafts}
-          batch={tray.batches[dataset]}
+          batch={tray.batches[dataset] ?? null}
           accuseLocked={accuseLocked}
           leftOffsetPx={sidebarWidth + 18}
           onRemove={(draftId) => tray.removeDraft(dataset, draftId)}

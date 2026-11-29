@@ -49,6 +49,7 @@ import { useKeyedFetch } from "../../state/useKeyedFetch";
 import type { DocViewResponse } from "../../types/contract";
 import { IntakeDocumentView } from "../intake/IntakeDocumentView";
 import { EvidenceSource } from "./EvidenceSource";
+import { heldViewFields, heldViewParser } from "./heldViewFields";
 
 type LocalFile = Extract<EvidenceFile, { kind: "local" }>;
 type VersionFile = Extract<EvidenceFile, { kind: "version" }>;
@@ -188,17 +189,17 @@ function displayFields(file: EvidenceFile, doc: DocViewResponse | null): Display
   }
   if (!doc) return [];
   const { view } = doc;
-  const metadataFields: DisplayField[] = view.kind === "table"
-    ? view.meta.map(([label, value]) => ({ label, value }))
-    : [];
   if (file.kind === "released") {
     if (view.kind === "table") {
-      return [...metadataFields, ...view.columns.map((value, index) => ({ label: `Column ${index + 1}`, value }))];
+      return [
+        ...view.meta.map(([label, value]) => ({ label, value })),
+        ...view.columns.map((value, index) => ({ label: `Column ${index + 1}`, value })),
+      ];
     }
     if (view.kind === "image") return [{ label: "Pages", value: String(view.pages.length) }];
     return [{ label: "Title", value: file.record.title || evidenceFilename(file) }];
   }
-  return [...metadataFields, ...heldQuotes(file)];
+  return [...heldViewFields(file.meta, view), ...heldQuotes(file)];
 }
 
 /** The lead reading's located quotes from a held document. */
@@ -351,7 +352,7 @@ export function EvidenceDetail({
     : file.kind === "version" ? [file.event.parser, file.event.model].filter(Boolean).join(" · ")
       : reextracted ? reextracted.parser
         : state.data && file.kind === "released" ? { table: "CSV reader", text: "HTML text extraction", image: "PDF rasterizer" }[state.data.view.kind]
-          : state.data ? "Cortea document view" : null;
+          : state.data && file.kind === "held" ? heldViewParser(file.meta, state.data.view) : null;
   const history = historyFor(file, busy);
   const connected = file.kind === "local" ? file.evidence.intakeDocument : undefined;
   const hasSource = file.kind === "local" ? file.evidence.source !== null : file.kind !== "version";

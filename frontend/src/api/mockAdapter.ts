@@ -10,10 +10,10 @@
  *               prove Callum E. Northwood (#685615). One CSV, two HTML and one PDF document
  *               exercise all three viewer kinds.
  *   L-b40f19d3  No documents yet (synthetic cut-off scheme built from real document types).
- *               GJ-2025-0041872 -> fetched, 1 unit, reading names an actor.
- *               GJ-2025-0041903 -> fetched, then the reading answers 503 once.
- *               GJ-2025-0041911 -> no_evidence.   GJ-2026-0000316 -> unavailable.
- *               GJ-2026-0000342 -> 504 delivery_unknown (the mock meter still rises by 1).
+ *               GJ-2095-0041872 -> fetched, 1 unit, reading names an actor.
+ *               GJ-2095-0041903 -> fetched, then the reading answers 503 once.
+ *               GJ-2095-0041911 -> no_evidence.   GJ-2096-0000316 -> unavailable.
+ *               GJ-2096-0000342 -> 504 delivery_unknown (the mock meter still rises by 1).
  *   L-c82e7a11  Passive shareholder trap (Omar V. Aldson): ACTOR_IN_DOCUMENTS = fail.
  *   L-d53a90f8  Policy exemption trap (Leslie K. Dunman): POLICY_OR_DELEGATION = fail.
  *               The first forced re-read answers 503.
@@ -249,7 +249,7 @@ function withHeldDocs(detail: LeadDetail, docs: MockDoc[]): LeadDetail {
 /* ------------------------------------------------ scheme 1: Northwood (held) */
 
 function buildNorthwood(dataset: DatasetKey): { scheme: MockScheme; docs: MockDoc[] } {
-  const entryNumber = "GJ-2025-0033450";
+  const entryNumber = "GJ-2095-0033450";
   const changeHistory = makeDoc(entryNumber, "entry_change_history-33450.csv", "text/csv", {
     kind: "table",
     meta: [
@@ -271,7 +271,7 @@ function buildNorthwood(dataset: DatasetKey): { scheme: MockScheme; docs: MockDo
   const correspondence = makeDoc(entryNumber, "entry_correspondence-33450.html", "text/html", {
     kind: "text",
     blocks: [
-      { type: "p", text: "Mail archive search — Entry GJ-2025-0033450 — 2 messages" },
+      { type: "p", text: "Mail archive search — Entry GJ-2095-0033450 — 2 messages" },
       { type: "row", cells: ["From", "Callum E. Northwood (Person ID P-5615)"] },
       { type: "row", cells: ["To", "Mei P. Hartson (Person ID P-2422)"] },
       { type: "row", cells: ["Sent", "2025-11-13 17:58"] },
@@ -411,8 +411,8 @@ function buildNorthwood(dataset: DatasetKey): { scheme: MockScheme; docs: MockDo
       ],
       entries: [
         entry(entryNumber, "11/14/2025", "Accounts Payable", "IN846823", "Vexford Security LLC — reissued invoice, PO-65428", 31014.83, HARTSON, MERWELL, true),
-        entry("GJ-2025-0031877", "10/21/2025", "Accounts Payable", "IN846283", "Vexford Security LLC — site security Oct, PO-65428", 31014.83, HARTSON, MERWELL),
-        entry("GJ-2025-0033519", "11/17/2025", "Cash Disbursements", "WT-118204", "Wire payment Vexford Security LLC IN846823", 31014.83, HARTSON, MERWELL),
+        entry("GJ-2095-0031877", "10/21/2025", "Accounts Payable", "IN846283", "Vexford Security LLC — site security Oct, PO-65428", 31014.83, HARTSON, MERWELL),
+        entry("GJ-2095-0033519", "11/17/2025", "Cash Disbursements", "WT-118204", "Wire payment Vexford Security LLC IN846823", 31014.83, HARTSON, MERWELL),
       ],
       documents: [],
       reading,
@@ -427,8 +427,8 @@ function buildNorthwood(dataset: DatasetKey): { scheme: MockScheme; docs: MockDo
 /* ------------------------------------------ scheme 2: cut-off (no docs yet) */
 
 function buildCutoff(dataset: DatasetKey): { scheme: MockScheme; docs: MockDoc[] } {
-  const first = "GJ-2025-0041872";
-  const second = "GJ-2025-0041903";
+  const first = "GJ-2095-0041872";
+  const second = "GJ-2095-0041903";
   const dispatch = makeDoc(first, "dispatch_record-41872.csv", "text/csv", {
     kind: "table",
     meta: [
@@ -448,7 +448,7 @@ function buildCutoff(dataset: DatasetKey): { scheme: MockScheme; docs: MockDoc[]
   const mail = makeDoc(first, "entry_correspondence-41872.html", "text/html", {
     kind: "text",
     blocks: [
-      { type: "p", text: "Mail archive search — Entry GJ-2025-0041872 — 1 message" },
+      { type: "p", text: "Mail archive search — Entry GJ-2095-0041872 — 1 message" },
       { type: "row", cells: ["From", "Dario F. Kestrell (Person ID P-7340)"] },
       { type: "row", cells: ["To", "Laura Winwood (Person ID P-5902)"] },
       { type: "row", cells: ["Sent", "2025-12-30 08:14"] },
@@ -497,7 +497,7 @@ function buildCutoff(dataset: DatasetKey): { scheme: MockScheme; docs: MockDoc[]
     check("DISCLOSURE", "pass", "No disclosure applies to a customer cut-off scheme.", "records/disclosures/all.csv"),
     check("POLICY_OR_DELEGATION", "pass", "No bill-and-hold clause in the customer file. No delegation covers the hold release.", "records/delegations/all.csv"),
     check("ENABLING_RIGHT", "pass", "Regional Sales Manager may request a billing hold release.", "records/company/access-rights.csv"),
-    check("REVERSED_IN_LEDGER", "warn", "GJ-2026-0000316 reverses this Entry on 01/06/2026. The pair fits cut-off shifting, not an error correction.", `ledger ${first}`),
+    check("REVERSED_IN_LEDGER", "warn", "GJ-2096-0000316 reverses this Entry on 01/06/2026. The pair fits cut-off shifting, not an error correction.", `ledger ${first}`),
     check("DOCS_HELD", "pass", `${docCount} held Cortea documents for the cited entries.`, `raw_data/pbc_cache/${dataset}/`),
     check("ALREADY_CLAIMED", "pass", "No standing claim names employee 577340.", `GET /api/${dataset}/accuse`),
   ];
@@ -555,9 +555,9 @@ function buildCutoff(dataset: DatasetKey): { scheme: MockScheme; docs: MockDoc[]
     entries: [
       entry(first, "12/30/2025", "Sales", "CI-58831", "Brightmoor Industrial Supply — SO-77120 presses", 96400, WINWOOD, BLACKWICK, true),
       entry(second, "12/31/2025", "Sales", "CI-58847", "Brightmoor Industrial Supply — SO-77134 spares", 52720, WINWOOD, BLACKWICK),
-      entry("GJ-2025-0041911", "12/31/2025", "Sales", "CI-58852", "Brightmoor Industrial Supply — SO-77139 service contract", 35500, WINWOOD, BLACKWICK),
-      entry("GJ-2026-0000316", "01/06/2026", "Sales", "CN-00412", "Credit note — reverse CI-58831", 96400, WINWOOD, BLACKWICK),
-      entry("GJ-2026-0000342", "01/08/2026", "Sales", "CN-00419", "Credit note — reverse CI-58847", 52720, WINWOOD, BLACKWICK),
+      entry("GJ-2095-0041911", "12/31/2025", "Sales", "CI-58852", "Brightmoor Industrial Supply — SO-77139 service contract", 35500, WINWOOD, BLACKWICK),
+      entry("GJ-2096-0000316", "01/06/2026", "Sales", "CN-00412", "Credit note — reverse CI-58831", 96400, WINWOOD, BLACKWICK),
+      entry("GJ-2096-0000342", "01/08/2026", "Sales", "CN-00419", "Credit note — reverse CI-58847", 52720, WINWOOD, BLACKWICK),
     ],
     documents: [],
     reading: null,
@@ -579,15 +579,15 @@ function buildCutoff(dataset: DatasetKey): { scheme: MockScheme; docs: MockDoc[]
       unavailable: [],
       after: { reading: readingB, attributed: KESTRELL, failuresLeft: 1 },
     },
-    "GJ-2025-0041911": { outcome: "no_evidence", unitsCharged: 1, docs: [], unavailable: [], after: null },
-    "GJ-2026-0000316": {
+    "GJ-2095-0041911": { outcome: "no_evidence", unitsCharged: 1, docs: [], unavailable: [], after: null },
+    "GJ-2096-0000316": {
       outcome: "unavailable",
       unitsCharged: 0,
       docs: [],
       unavailable: [{ reference: "credit_note-CN-00412.pdf", status: "poor_quality", reason: "Scan unreadable at source; Cortea did not deliver the file." }],
       after: null,
     },
-    "GJ-2026-0000342": { outcome: "delivery_unknown", unitsCharged: 1, docs: [], unavailable: [], after: null },
+    "GJ-2096-0000342": { outcome: "delivery_unknown", unitsCharged: 1, docs: [], unavailable: [], after: null },
   };
 
   return { scheme: { detail, pulls, pendingReading: null, forcedRereadFailures: 0, practiceOutcome: "correct" }, docs: [] };
@@ -596,7 +596,7 @@ function buildCutoff(dataset: DatasetKey): { scheme: MockScheme; docs: MockDoc[]
 /* -------------------------------- scheme 3: passive shareholder trap (Aldson) */
 
 function buildAldson(dataset: DatasetKey): { scheme: MockScheme; docs: MockDoc[] } {
-  const entryNumber = "GJ-2025-0028114";
+  const entryNumber = "GJ-2095-0028114";
   const registry = makeDoc(entryNumber, "registry_extract-REG-19685340.html", "text/html", {
     kind: "text",
     blocks: [
@@ -707,7 +707,7 @@ function buildAldson(dataset: DatasetKey): { scheme: MockScheme; docs: MockDoc[]
       ],
       entries: [
         entry(entryNumber, "06/25/2025", "Accounts Payable", "QC-2231", "Quorport Consulting Inc — maintenance study, PO-62203", 18400, MERCOMBE, HALWORTH, true),
-        entry("GJ-2025-0036902", "12/04/2025", "Accounts Payable", "QC-2298", "Quorport Consulting Inc — follow-up study, PO-66871", 12750, MERCOMBE, HALWORTH),
+        entry("GJ-2095-0036902", "12/04/2025", "Accounts Payable", "QC-2298", "Quorport Consulting Inc — follow-up study, PO-66871", 12750, MERCOMBE, HALWORTH),
       ],
       documents: [],
       reading,
@@ -722,7 +722,7 @@ function buildAldson(dataset: DatasetKey): { scheme: MockScheme; docs: MockDoc[]
 /* ------------------------------------ scheme 4: policy exemption trap (Dunman) */
 
 function buildDunman(dataset: DatasetKey): { scheme: MockScheme; docs: MockDoc[] } {
-  const entryNumber = "GJ-2025-0012766";
+  const entryNumber = "GJ-2095-0012766";
   const claimForm = makeDoc(entryNumber, "claim_form-EC-20418.html", "text/html", {
     kind: "text",
     blocks: [
@@ -823,9 +823,9 @@ function buildDunman(dataset: DatasetKey): { scheme: MockScheme; docs: MockDoc[]
       ],
       entries: [
         entry(entryNumber, "04/11/2025", "Expense Claims", "EC-20418", "Daily travel allowance — L. Dunman wk 15", 498, BLACKWICK, BRENMOOR, true),
-        entry("GJ-2025-0019954", "06/06/2025", "Expense Claims", "EC-21377", "Daily travel allowance — L. Dunman wk 23", 485, BLACKWICK, BRENMOOR),
-        entry("GJ-2025-0027731", "08/29/2025", "Expense Claims", "EC-22960", "Daily travel allowance — L. Dunman wk 35", 499, BLACKWICK, BRENMOOR),
-        entry("GJ-2025-0032288", "10/17/2025", "Expense Claims", "EC-24108", "Daily travel allowance — L. Dunman wk 42", 472, BLACKWICK, BRENMOOR),
+        entry("GJ-2095-0019954", "06/06/2025", "Expense Claims", "EC-21377", "Daily travel allowance — L. Dunman wk 23", 485, BLACKWICK, BRENMOOR),
+        entry("GJ-2095-0027731", "08/29/2025", "Expense Claims", "EC-22960", "Daily travel allowance — L. Dunman wk 35", 499, BLACKWICK, BRENMOOR),
+        entry("GJ-2095-0032288", "10/17/2025", "Expense Claims", "EC-24108", "Daily travel allowance — L. Dunman wk 42", 472, BLACKWICK, BRENMOOR),
       ],
       documents: [],
       reading,
@@ -861,9 +861,9 @@ function buildLookalike(): { scheme: MockScheme; docs: MockDoc[] } {
       },
     ],
     entries: [
-      entry("GJ-2025-0009114", "03/18/2025", "Accounts Payable", "HT-4410", "Halden Tool & Die Co — die set repair", 9480, MERCOMBE, HALWORTH, true),
-      entry("GJ-2025-0018873", "05/29/2025", "Accounts Payable", "HT-4502", "Halden Tool & Die Co — punch tooling", 11200, MERCOMBE, HALWORTH),
-      entry("GJ-2025-0030045", "09/23/2025", "Accounts Payable", "HT-4638", "Halden Tool & Die Co — die set repair", 7250, MERCOMBE, HALWORTH),
+      entry("GJ-2095-0009114", "03/18/2025", "Accounts Payable", "HT-4410", "Halden Tool & Die Co — die set repair", 9480, MERCOMBE, HALWORTH, true),
+      entry("GJ-2095-0018873", "05/29/2025", "Accounts Payable", "HT-4502", "Halden Tool & Die Co — punch tooling", 11200, MERCOMBE, HALWORTH),
+      entry("GJ-2095-0030045", "09/23/2025", "Accounts Payable", "HT-4638", "Halden Tool & Die Co — die set repair", 7250, MERCOMBE, HALWORTH),
     ],
     documents: [],
     reading: null,
@@ -889,7 +889,7 @@ function buildDataset(dataset: DatasetKey): MockDataset {
             accusation_id: "acc_5d20e7b1",
             name: OAKLEY.name,
             employee_id: OAKLEY.employee_id,
-            transaction_ids: ["GJ-2025-0014418", "GJ-2025-0017302", "GJ-2025-0021156"],
+            transaction_ids: ["GJ-2095-0014418", "GJ-2095-0017302", "GJ-2095-0021156"],
             document_ids: [docId("claim_form-EC-19077.html")],
             status: "wrong",
             submitted_at: minutesAgo(190),

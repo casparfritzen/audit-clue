@@ -72,9 +72,9 @@ if (held) {
 const cutoff = all.find((lead) => lead.state === "no_docs");
 if (cutoff) {
   const scripts: Array<[string, string]> = [
-    ["pbc-no-evidence", "GJ-2025-0041911"],
-    ["pbc-unavailable", "GJ-2026-0000316"],
-    ["pbc-fetched", "GJ-2025-0041872"],
+    ["pbc-no-evidence", "GJ-2095-0041911"],
+    ["pbc-unavailable", "GJ-2096-0000316"],
+    ["pbc-fetched", "GJ-2095-0041872"],
   ];
   for (const [name, entry] of scripts) {
     await dump(name, "POST", "/api/datasets/practice/pbc/request", { lead_id: cutoff.lead_id, transaction_id: entry });
@@ -83,7 +83,7 @@ if (cutoff) {
 }
 await dump("error-pbc-locked", "POST", "/api/datasets/final/pbc/request", {
   lead_id: (await call("GET", "/api/datasets/final/leads")).body.leads.find((l: any) => l.state === "no_docs")?.lead_id ?? "x",
-  transaction_id: "GJ-2025-0041911",
+  transaction_id: "GJ-2095-0041911",
 });
 
 // 2FA: 401, 403, 422, 200, then confirm not verified, correct/wrong, rejected.

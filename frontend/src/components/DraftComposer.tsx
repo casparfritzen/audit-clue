@@ -7,7 +7,7 @@
  */
 import { ChevronDown, ChevronRight, RotateCcw } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { CHECK_LABELS, DATASET_LABELS, DRAFT_LIMITS } from "../config";
+import { CHECK_LABELS, datasetLabel, DRAFT_LIMITS } from "../config";
 import type { AddDraftResult, TrayDraft } from "../state/useTray";
 import type {
   AccusationDraft,
@@ -151,7 +151,7 @@ export function DraftComposer({
         className="flex max-h-[calc(100vh-48px)] w-[640px] max-w-full flex-col overflow-hidden rounded-[14px] bg-paper shadow-[0_24px_64px_var(--color-shadow-modal,rgb(0_0_0/0.4))]"
       >
         <header className="shrink-0 px-6 pt-[22px]">
-          <div className="text-[13px] text-ink-muted">Draft accusation · {DATASET_LABELS[dataset]}</div>
+          <div className="text-[13px] text-ink-muted">Draft accusation · {datasetLabel(dataset)}</div>
           <div className="mt-1 flex flex-wrap items-baseline gap-2.5">
             <h2 id="draft-composer-title" className="text-[20px] font-semibold tracking-[-0.015em] text-ink">
               {actor.name}

@@ -128,17 +128,17 @@ def test_pbc_disk_cache_prevents_duplicate_charges(tmp_path: Path) -> None:
     ) as client:
         assert "secret-token-never-logged" not in repr(client)
 
-        first = client.request_pbc(["GJ-2025-0008743"])
+        first = client.request_pbc(["GJ-2095-0008743"])
         assert first["from_cache"] is False
         assert first["metered_units_spent"] == 1
-        assert first["fetched_transaction_ids"] == ["GJ-2025-0008743"]
+        assert first["fetched_transaction_ids"] == ["GJ-2095-0008743"]
         assert len(pbc_calls) == 1
 
         # Second call on same client: zero HTTP requests!
-        second = client.request_pbc(["GJ-2025-0008743"])
+        second = client.request_pbc(["GJ-2095-0008743"])
         assert second["from_cache"] is True
         assert second["metered_units_spent"] == 0
-        assert second["cached_transaction_ids"] == ["GJ-2025-0008743"]
+        assert second["cached_transaction_ids"] == ["GJ-2095-0008743"]
         assert len(pbc_calls) == 1
 
     # Fresh client instance pointing at the same disk cache also makes zero calls,
@@ -154,10 +154,10 @@ def test_pbc_disk_cache_prevents_duplicate_charges(tmp_path: Path) -> None:
         client=httpx.Client(transport=failing_transport),
         load_env=False,
     ) as fresh_client:
-        cached_only = fresh_client.request_pbc(["GJ-2025-0008743"])
+        cached_only = fresh_client.request_pbc(["GJ-2095-0008743"])
         assert cached_only["from_cache"] is True
         assert cached_only["metered_units_spent"] == 0
-        assert cached_only["documents"][0]["document_id"] == "doc-GJ-2025-0008743"
+        assert cached_only["documents"][0]["document_id"] == "doc-GJ-2095-0008743"
 
     # Partial cache hit fetches ONLY uncached IDs.
     with CorteaClient(
@@ -167,10 +167,10 @@ def test_pbc_disk_cache_prevents_duplicate_charges(tmp_path: Path) -> None:
         client=httpx.Client(transport=transport),
         load_env=False,
     ) as client2:
-        mixed = client2.request_pbc(["GJ-2025-0008743", "GJ-2025-0009640"])
+        mixed = client2.request_pbc(["GJ-2095-0008743", "GJ-2095-0009640"])
         assert mixed["from_cache"] is False
-        assert mixed["cached_transaction_ids"] == ["GJ-2025-0008743"]
-        assert mixed["fetched_transaction_ids"] == ["GJ-2025-0009640"]
+        assert mixed["cached_transaction_ids"] == ["GJ-2095-0008743"]
+        assert mixed["fetched_transaction_ids"] == ["GJ-2095-0009640"]
         assert mixed["metered_units_spent"] == 1
         assert len(pbc_calls) == 2
 
@@ -399,7 +399,7 @@ def test_429_and_503_retry_backoff_and_accusation_endpoints(tmp_path: Path) -> N
             {
                 "name": "Zara K. Pemwood",
                 "employee_id": "100123",
-                "transaction_ids": ["GJ-2025-0008743"],
+                "transaction_ids": ["GJ-2095-0008743"],
                 "document_ids": ["d-001"],
                 "reasoning": "Self-approved fast-pay invoice and signed delivery note for undisclosed supplier.",
             },
@@ -428,7 +428,7 @@ def test_hard_safety_locks_main_case_demo_mode_and_accuse(
         load_env=False,
     ) as final_locked:
         with pytest.raises(CorteaSafetyLockError):
-            final_locked.request_pbc(["GJ-2025-1"], confirm_live=True)
+            final_locked.request_pbc(["GJ-2095-1"], confirm_live=True)
 
     # Final PBC blocked when ALLOW_MAIN_CASE_PBC=true but confirm_live=False
     monkeypatch.setenv("ALLOW_MAIN_CASE_PBC", "true")
@@ -440,14 +440,14 @@ def test_hard_safety_locks_main_case_demo_mode_and_accuse(
         load_env=False,
     ) as final_unconfirmed:
         with pytest.raises(CorteaSafetyLockError):
-            final_unconfirmed.request_pbc(["GJ-2025-1"], confirm_live=False)
+            final_unconfirmed.request_pbc(["GJ-2095-1"], confirm_live=False)
 
         # Final accusation blocked when ALLOW_SUBMIT_ACCUSATION=false
         with pytest.raises(CorteaSafetyLockError):
             final_unconfirmed.submit_accusation(
                 {
                     "name": "Zara K. Pemwood",
-                    "transaction_ids": ["GJ-2025-1"],
+                    "transaction_ids": ["GJ-2095-1"],
                     "document_ids": ["d-1"],
                     "reasoning": "x" * 60,
                 },
@@ -464,12 +464,12 @@ def test_hard_safety_locks_main_case_demo_mode_and_accuse(
         load_env=False,
     ) as demo_client:
         with pytest.raises(CorteaSafetyLockError):
-            demo_client.request_pbc(["GJ-2025-1"])
+            demo_client.request_pbc(["GJ-2095-1"])
         with pytest.raises(CorteaSafetyLockError):
             demo_client.submit_accusation(
                 {
                     "name": "Zara K. Pemwood",
-                    "transaction_ids": ["GJ-2025-1"],
+                    "transaction_ids": ["GJ-2095-1"],
                     "document_ids": ["d-1"],
                     "reasoning": "x" * 60,
                 },
@@ -491,7 +491,7 @@ def test_hard_safety_locks_main_case_demo_mode_and_accuse(
                 "dataset": "final",
                 "dataset_version": "v1",
                 "status": "ready",
-                "resolved_scope": {"sources": [], "transaction_ids": ["GJ-2025-1"]},
+                "resolved_scope": {"sources": [], "transaction_ids": ["GJ-2095-1"]},
                 "documents": [],
                 "unavailable": [],
                 "usage": {
@@ -516,7 +516,7 @@ def test_hard_safety_locks_main_case_demo_mode_and_accuse(
         client=httpx.Client(transport=ok_transport),
         load_env=False,
     ) as final_live:
-        res = final_live.request_pbc(["GJ-2025-1"], confirm_live=True)
+        res = final_live.request_pbc(["GJ-2095-1"], confirm_live=True)
         assert res["metered_units_spent"] == 1
         with pytest.raises(ValueError, match="final"):
             CorteaClient("practice", token="tok", cache_root=tmp_path, load_env=False).withdraw_accusation("x")
@@ -589,11 +589,11 @@ def test_rate_limiter_sha_mismatch_no_evidence_and_download_file(tmp_path: Path)
         assert chunk == b"PK\x03\x04"
         assert dest.read_bytes() == b"PK\x03\x04"
 
-        no_ev = client.request_pbc(["GJ-2025-NOEV"])
+        no_ev = client.request_pbc(["GJ-2095-NOEV"])
         assert no_ev["documents"] == []
         assert no_ev["metered_units_spent"] == 0
         # Cached as no_evidence so replay does not hit network
-        no_ev_replay = client.request_pbc(["GJ-2025-NOEV"])
+        no_ev_replay = client.request_pbc(["GJ-2095-NOEV"])
         assert no_ev_replay["from_cache"] is True
 
 
@@ -722,7 +722,7 @@ def test_gemini_call_cap_503_fallback_and_sha256_cache(tmp_path: Path) -> None:
     docs = [
         {
             "document_id": "DOC-001",
-            "transaction_id": "GJ-2025-0008743",
+            "transaction_id": "GJ-2095-0008743",
             "filename": "invoice_1.html",
             "mime_type": "text/html",
             "extracted_text": "<html><body>Signed: Zara K. Pemwood<br>Amount: $2524.28</body></html>",

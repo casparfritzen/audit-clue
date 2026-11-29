@@ -32,7 +32,7 @@ Gzipped CSV (Practice: `107,930` lines, `45,165` unique `Entry number`s; Final: 
 Exact 18 columns:
 `Entry number`, `Line`, `Line ID`, `Parent line ID`, `Posting date` (`MM/DD/YYYY`), `Source` (11 values: `Sales`, `Payroll`, `Accounts Payable`, `Cash Disbursements`, `Cash Receipts`, `Inventory`, `Expense Claims`, `General`, `Bank`, `Property`, `Treasury`), `Document number`, `Memo`, `Account` (40 values), `Debit`, `Credit`, `Preparer`, `Approver`, `Status`, `Company`, `Company code`, `Preparer ID`, `Approver ID`.
 
-**Critical Cortea Rule:** `transaction_id` for `POST /api/{dataset}/pbc` and `transaction_ids` for `POST /api/{dataset}/accuse` are **`Entry number`** (e.g. `GJ-2025-0033450`), NOT `Line ID`.
+**Critical Cortea Rule:** `transaction_id` for `POST /api/{dataset}/pbc` and `transaction_ids` for `POST /api/{dataset}/accuse` are **`Entry number`** (e.g. `[entry withheld]`), NOT `Line ID`.
 
 ### `raw_data/{dataset}/records/`
 Every CSV inside `records/` starts with metadata key-value rows, a blank line, and then the actual column header row. Always skip until the blank line before reading headers.
@@ -64,7 +64,7 @@ Do **NOT** implement, expose, or consume any of the following:
 
 ## 4. Frozen FastAPI Wire Contract (`http://localhost:8000`)
 
-All dataset-scoped routes use prefix `/api/datasets/{ds}` where `ds in {"practice", "final"}`.
+All dataset-scoped routes use prefix `/api/datasets/{ds}` where `ds in {"practice", "final"}`. An uploaded case id (`case-<16 hex>`, section 4.10) is also accepted by the read routes 4.2, 4.3, 4.4 and 4.5 only; every other route answers `400 unknown_dataset` for it.
 
 ### 4.1 `GET /api/health`
 ```ts
@@ -81,7 +81,7 @@ All dataset-scoped routes use prefix `/api/datasets/{ds}` where `ds in {"practic
 Authoritative Cortea meter and standing claims (never fabricated; `null` if upstream unreachable).
 ```ts
 {
-  dataset: "practice" | "final",
+  dataset: "practice" | "final" | `case-${string}`,
   ledger_rows: number,
   unique_entries: number,
   usage: { metered_units: number, [k: string]: unknown } | null,
@@ -300,6 +300,27 @@ interface Claim {
 // GET /api/datasets/{ds}/accusations
 { claims: Claim[], fetched_at: string }
 ```
+
+### 4.10 Uploaded cases: `POST /api/cases`, `POST /api/cases/{case_id}/files`, `POST /api/cases/{case_id}/scan`
+
+An auditor's own ledger and records, mined by the same zero-PBC scanner as Practice and Final. Files are stored as `raw_data/{case_id}/` in the section 2 layout. A case has no Cortea account: overview `usage` and `claims` are `null`, and PBC pulls, readings and accusations are refused.
+
+```ts
+// POST /api/cases                                   (no body)          -> 201
+{ case_id: string }                                  // "case-" + 16 lowercase hex
+
+// POST /api/cases/{case_id}/files?path=<path>      (raw bytes, application/octet-stream) -> 201
+// path: "ledger.csv.gz" | "ledger.csv" | "records/<folder>/.../<file>" (1-5 levels below records/,
+//       [A-Za-z0-9_.[\]-], no leading dot, extension .csv .html .htm .pdf .txt .eml .png .jpg .jpeg)
+// Limits: 64 MiB per file (32 MiB through the War-Room gateway), 256 MiB and 200 files per case.
+{ case_id: string, path: string, bytes: number }
+
+// POST /api/cases/{case_id}/scan                    (no body)          -> 200, synchronous
+{ case_id: string, ledger_rows: number, unique_entries: number, schemes: number, seconds: number }
+// 409 case_missing_ledger | case_missing_records, 404 case_not_found, 422 case_scan_failed
+```
+
+A new upload to a case drops its previous scan, so the next scan reads the new files. Cases live on the API instance's disk; a restarted instance answers `404 case_not_found` and the auditor uploads again.
 
 ---
 

@@ -3,7 +3,7 @@
  * (`/api/health`, `/overview`, `/leads`) cannot reach the API and no data is loaded.
  * Displays each endpoint's live request status without inventing or caching values.
  */
-import { DATASET_LABELS } from "../config";
+import { datasetLabel } from "../config";
 import type { Loadable } from "../state/loadable";
 import type { DatasetKey } from "../types/contract";
 import { formatClock } from "../utils/format";
@@ -39,7 +39,7 @@ export function OfflinePanel({ dataset, calls, lastTriedAt, onRetry }: OfflinePa
           Backend offline
         </h1>
         <p className="mt-2 mb-0 text-[14.5px] text-ink-2 [text-wrap:pretty]">
-          Audit Clue could not reach the API for {DATASET_LABELS[dataset]}, so nothing is shown. No
+          Audit Clue could not reach the API for {datasetLabel(dataset)}, so nothing is shown. No
           values are guessed or cached in their place.
         </p>
 

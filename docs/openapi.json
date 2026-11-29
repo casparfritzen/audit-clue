@@ -176,7 +176,7 @@
                   "summary": "By transaction ID",
                   "value": {
                     "transaction_ids": [
-                      "GJ-2025-0000123"
+                      "GJ-2095-0000123"
                     ]
                   }
                 }
@@ -203,7 +203,7 @@
                       "resolved_scope": {
                         "sources": [],
                         "transaction_ids": [
-                          "GJ-2025-0000123"
+                          "GJ-2095-0000123"
                         ]
                       },
                       "documents": [
@@ -258,7 +258,7 @@
                       "resolved_scope": {
                         "sources": [],
                         "transaction_ids": [
-                          "GJ-2025-0000456"
+                          "GJ-2095-0000456"
                         ]
                       },
                       "documents": [
@@ -388,7 +388,7 @@
                     "summary": "A transaction ID is not in the ledger (free)",
                     "value": {
                       "code": "UNKNOWN_TRANSACTION",
-                      "message": "One or more transaction IDs are not in the ledger. Use the ledger's Entry number (for example GJ-2025-0000123), not the Line ID (JEL-...).",
+                      "message": "One or more transaction IDs are not in the ledger. Use the ledger's Entry number (for example GJ-2095-0000123), not the Line ID (JEL-...).",
                       "retryable": false
                     }
                   }
@@ -880,8 +880,8 @@
                     "name": "Jordan Example",
                     "employee_id": "100123",
                     "transaction_ids": [
-                      "GJ-2025-0000123",
-                      "GJ-2025-0000456"
+                      "GJ-2095-0000123",
+                      "GJ-2095-0000456"
                     ],
                     "document_ids": [
                       "DOCUMENT_ID_1",

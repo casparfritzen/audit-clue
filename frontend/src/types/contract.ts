@@ -4,7 +4,16 @@
  * verdicts, bounding boxes, HTML previews, client confirm flags) are intentionally absent.
  */
 
-export type DatasetKey = "practice" | "final";
+/** Released datasets that ship with the backend. */
+export type ReleaseDatasetKey = "practice" | "final";
+/** An auditor's uploaded ledger and records, mined by the same scanner (`POST /api/cases`). */
+export type CaseDatasetKey = `case-${string}`;
+export type DatasetKey = ReleaseDatasetKey | CaseDatasetKey;
+
+/** Recognizes an uploaded-case dataset id. */
+export function isCaseDataset(dataset: DatasetKey): dataset is CaseDatasetKey {
+  return /^case-[0-9a-f]{16}$/.test(dataset);
+}
 
 /* ---------- 4.1 GET /api/health ---------- */
 
@@ -16,7 +25,7 @@ export interface HealthResponse {
   cortea: { token_expires_at: string | null };
   /** `true` means the Final write path is locked (env-driven, read-only). */
   locks: { final_pbc: boolean; final_accuse: boolean };
-  datasets: DatasetKey[];
+  datasets: ReleaseDatasetKey[];
 }
 
 /* ---------- 4.2 GET /api/datasets/{ds}/overview ---------- */

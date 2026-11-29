@@ -19,8 +19,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   CONNECTED_INTAKE,
   INTAKE_HASH,
-  DATASET_COMPANIES,
-  DATASET_LABELS,
+  datasetCompany,
+  datasetLabel,
   DATASETS,
   DRAFT_LIMITS,
   ENTRY_SEARCH_MIN_DIGITS,
@@ -48,6 +48,8 @@ export interface SchemeQueueProps {
   availableDatasets: DatasetKey[];
   importedCases: ImportedCase[];
   importedCase: ImportedCase | null;
+  /** The selected imported case when it has no mined schemes (local evidence only). */
+  localCase: ImportedCase | null;
   evidenceCount: number | null;
   evidenceOpen: boolean;
   theme: Theme;
@@ -75,7 +77,7 @@ export interface SchemeQueueProps {
   onOpenEvidence: () => void;
   onNewCase: () => void;
   resumeImport: "running" | "ready" | null;
-  onSelectImportedCase: (id: string) => void;
+  onSelectImportedCase: (caseData: ImportedCase) => void;
   onToggleTheme: () => void;
   onSignOut: () => void;
   /** Sign-out button title, e.g. "Sign out jon@firm.com"; falls back to "Sign out". */
@@ -205,6 +207,7 @@ export function SchemeQueue({
   availableDatasets,
   importedCases,
   importedCase,
+  localCase,
   evidenceCount,
   evidenceOpen,
   theme,
@@ -249,8 +252,8 @@ export function SchemeQueue({
   const wantsEntrySearch = DIGIT_RUN.test(needle);
 
   useEffect(() => {
-    if (!importedCase && wantsEntrySearch) onNeedEntryIndex();
-  }, [importedCase, wantsEntrySearch, onNeedEntryIndex]);
+    if (!localCase && wantsEntrySearch) onNeedEntryIndex();
+  }, [localCase, wantsEntrySearch, onNeedEntryIndex]);
 
   // Remember each dataset's entry count once its overview has loaded, so the switcher can show
   // observed counts for both datasets. A dataset never loaded falls back to its company name.
@@ -318,8 +321,8 @@ export function SchemeQueue({
   }, [visibleLeads, leadClaims, standingClaims, trayLeadIds, leadReadings, laneClosed, needle]);
 
   const datasetOptions = availableDatasets.length > 0 ? availableDatasets : DATASETS;
-  const dsLabel = DATASET_LABELS[dataset];
-  const companyName = importedCase?.client ?? DATASET_COMPANIES[dataset];
+  const dsLabel = datasetLabel(dataset);
+  const companyName = importedCase?.client ?? datasetCompany(dataset);
   const dsLetter = (importedCase?.client ?? dsLabel).charAt(0).toUpperCase();
   const showLookalikes = lookalikesOpen || (needle.length > 0 && visibleLookalikes.length > 0);
   const status = buildStatusLine(health, overview);
@@ -380,7 +383,7 @@ export function SchemeQueue({
                   <button key={item.id} type="button" aria-current={importedCase?.id === item.id ? "true" : undefined}
                     onClick={() => {
                       setDsMenuOpen(false);
-                      onSelectImportedCase(item.id);
+                      onSelectImportedCase(item);
                     }}
                     className={`flex w-full cursor-pointer items-center gap-2.5 rounded-[7px] border-none p-2 text-left transition-colors hover:bg-menu-hover ${importedCase?.id === item.id ? "bg-menu-hover" : "bg-transparent"}`}>
                     <span className="grid size-[26px] shrink-0 place-items-center rounded-[6px] bg-line-faint text-[12px] font-semibold text-mute" aria-hidden="true">
@@ -394,13 +397,13 @@ export function SchemeQueue({
                 ))}
                 {datasetOptions.map((option) => {
                   const isCurrent = !importedCase && option === dataset;
-                  const optionLabel = DATASET_LABELS[option];
+                  const optionLabel = datasetLabel(option);
                   const subParts: string[] = [];
                   const count = entryCounts[option];
                   if (count !== undefined) {
                     subParts.push(`${formatCount(count)} ${count === 1 ? "entry" : "entries"}`);
                   } else {
-                    subParts.push(DATASET_COMPANIES[option]);
+                    subParts.push(datasetCompany(option));
                   }
                   if (option === "final" && health.data?.locks.final_pbc) {
                     subParts.push("PBC locked");
@@ -452,7 +455,7 @@ export function SchemeQueue({
             ) : null}
           </div>
 
-          {!importedCase ? <label
+          {!localCase ? <label
             className={`mt-2 flex h-[34px] items-center gap-2 overflow-hidden whitespace-nowrap rounded-[9px] border px-2.5 text-[13.5px] text-ink-muted transition-[border-color,box-shadow] ${
               searchFocused
                 ? "border-ink shadow-[0_0_0_3px_var(--color-focus-ring)]"
@@ -494,7 +497,7 @@ export function SchemeQueue({
             )}
           </label> : null}
 
-          {!importedCase && wantsEntrySearch && entryIndex.building ? (
+          {!localCase && wantsEntrySearch && entryIndex.building ? (
             <p className="mt-1.5 text-[12px] text-warn tabular-nums" role="status">
               Indexing entries: {entryIndex.done} / {entryIndex.total}
             </p>
@@ -502,7 +505,7 @@ export function SchemeQueue({
         </div>
 
         <div className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-x-hidden overflow-y-auto p-[12px_8px_8px_8px]">
-          {importedCase ? (
+          {localCase ? (
             <div className="px-2.5 py-1.5 text-[13px] text-ink-4">No schemes yet.</div>
           ) : leads.status === "loading" && leads.data === null ? (
             <div aria-busy="true" aria-label="Loading schemes" className="flex flex-col gap-0.5">
@@ -654,7 +657,7 @@ export function SchemeQueue({
             <span className="ml-auto font-mono text-[12.5px] whitespace-nowrap text-ink-4 tabular-nums" title={evidenceCount === null ? "File count available after opening" : undefined}>{evidenceCount ?? "—"}</span>
             <kbd aria-hidden="true" className="rounded-[4px] border border-line-strong px-[5px] font-sans text-[11px] leading-[16px] text-ink-muted">v</kbd>
           </button>
-          {!importedCase ? <div className="grid grid-cols-2 gap-[6px]">
+          {!localCase ? <div className="grid grid-cols-2 gap-[6px]">
             <button
               type="button"
               aria-pressed={activeDrawer === "tray"}
@@ -699,11 +702,11 @@ export function SchemeQueue({
           </div> : null}
 
           <div
-            title={importedCase ? "Local files remain available while this workbench is open" : status.title}
+            title={localCase ? "Local files remain available while this workbench is open" : importedCase ? "Schemes mined on the workbench server; PBC is not available for uploaded cases" : status.title}
             className="flex items-center gap-1.5 overflow-hidden whitespace-nowrap text-[12px] text-ink-muted"
           >
             <span className={`size-1.5 shrink-0 rounded-full ${importedCase ? "bg-mute-bar" : status.dotClass}`} />
-            <span className="min-w-0 truncate">{importedCase ? "0 PBC units used · Local case" : status.text}</span>
+            <span className="min-w-0 truncate">{localCase ? "0 PBC units used · Local case" : importedCase ? "Uploaded case · no PBC" : status.text}</span>
           </div>
         </div>
       </aside>

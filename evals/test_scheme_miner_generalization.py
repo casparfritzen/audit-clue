@@ -128,11 +128,11 @@ def test_scan_bundle_adapter_shape() -> None:
                 "signal_strength": 97.0,
                 "exposure": 1226.44,
                 "entry_count": 3,
-                "diagnostic_entry": "GJ-2025-0012132",
-                "backup_entry": "GJ-2025-0010262",
+                "diagnostic_entry": "GJ-2095-0012132",
+                "backup_entry": "GJ-2095-0010262",
                 "rationale": "3 rush overrides",
                 "expected_proving_docs": ["goods_receipt"],
-                "metadata": {"entries": ["GJ-2025-0012132", "GJ-2025-0010262"]},
+                "metadata": {"entries": ["GJ-2095-0012132", "GJ-2095-0010262"]},
             }
         ],
         "auto_clears": [
@@ -151,6 +151,6 @@ def test_scan_bundle_adapter_shape() -> None:
     lead = bundle["leads"][0]
     assert lead["lead_id"] == "L-abcdef12"
     assert lead["typologies"] == ["F16_goods_nonpo_rush_override"]
-    assert lead["diagnostic_transaction_ids"] == ["GJ-2025-0012132", "GJ-2025-0010262"]
+    assert lead["diagnostic_transaction_ids"] == ["GJ-2095-0012132", "GJ-2095-0010262"]
     assert lead["primary_person"] is None
     assert bundle["cleared"][0]["cleared_reason"] == "POL-EXP daily travel allowance"

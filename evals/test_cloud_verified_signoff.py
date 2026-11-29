@@ -21,7 +21,7 @@ def _draft(employee_id: str = "1001") -> dict:
     return {
         "name": "Fixture Employee",
         "employee_id": employee_id,
-        "transaction_ids": ["GJ-2025-0000001"],
+        "transaction_ids": ["GJ-2095-0000001"],
         "document_ids": ["held-test-id"],
         "reasoning": "A synthetic reason long enough for the contract, containing no real case material.",
     }

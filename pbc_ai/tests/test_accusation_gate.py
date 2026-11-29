@@ -127,7 +127,7 @@ def test_gate_blocks_surname_only_match_and_recipient_only_email() -> None:
             "document_id": "doc-mail",
             "filename": "entry_correspondence-99.html",
             "extracted_text": (
-                "Correspondence about a ledger entry GJ-2025-0000099\n"
+                "Correspondence about a ledger entry GJ-2095-0000099\n"
                 "Elena M. Aldson (p-00999) 2025-03-01 09:00\n"
                 "To: Omar V. Aldson (p-00210)\n"
                 "Status update\n"
@@ -157,7 +157,7 @@ def test_gate_allows_every_valid_active_actor_role() -> None:
         (
             "approver",
             "approval_record-33450.html",
-            "Approval record GJ-2025-0033450\nApproved by\nCallum E. Northwood (p-00019)",
+            "Approval record GJ-2095-0033450\nApproved by\nCallum E. Northwood (p-00019)",
         ),
         (
             "change_history_actor",
@@ -386,7 +386,7 @@ def test_gate_respects_disclosure_filed_before_posting_date_and_rejects_late_dis
             "extracted_text": "Purchase order PO-1\nRequested by |\nPavel N. Blackbrook (p-00056)\n|",
         }
     ]
-    ledger_rows = [{"Entry number": "GJ-2025-0000100", "Posting date": "2025-05-10"}]
+    ledger_rows = [{"Entry number": "GJ-2095-0000100", "Posting date": "2025-05-10"}]
 
     # Filed BEFORE posting date (2022-05-14 <= 2025-05-10) -> BLOCK
     prior_disclosure = [
@@ -560,7 +560,7 @@ def test_replay_decision_helper_blocks_wrong_and_keeps_correct() -> None:
         lead=omar_lead,
         decision=omar_decision,
         documents=omar_docs,
-        entries_pulled=["GJ-2025-0012069"],
+        entries_pulled=["GJ-2095-0012069"],
         ledger_rows=[],
         staff_index=staff_index,
         cfg=cfg,
@@ -570,7 +570,7 @@ def test_replay_decision_helper_blocks_wrong_and_keeps_correct() -> None:
         lead=omar_lead,
         decision=omar_decision,
         documents=omar_docs,
-        entries_pulled=["GJ-2025-0012069"],
+        entries_pulled=["GJ-2095-0012069"],
         ledger_rows=[],
         staff_index=staff_index,
         cfg=cfg,
@@ -605,7 +605,7 @@ def test_replay_decision_helper_blocks_wrong_and_keeps_correct() -> None:
         lead=callum_lead,
         decision=callum_decision,
         documents=callum_docs,
-        entries_pulled=["GJ-2025-0033450"],
+        entries_pulled=["GJ-2095-0033450"],
         ledger_rows=[],
         staff_index=staff_index,
         cfg=cfg,

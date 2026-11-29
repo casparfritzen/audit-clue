@@ -49,7 +49,7 @@ def test_full_comparison(tmp_path):
             writer = csv.writer(stream)
             writer.writerow(fields)
             for i in range(60):
-                k = f"GJ-2025-{i:07d}"
+                k = f"GJ-2095-{i:07d}"
                 writer.writerow(
                     [
                         k,
@@ -116,7 +116,7 @@ def test_core_on_demand(tmp_path):
         "Example",
     )
     company["fiscal_year"] = 2025
-    entry = "GJ-2025-0000001"
+    entry = "GJ-2095-0000001"
     manifest = {
         "entries": {entry: {}},
         "company": company,

@@ -1,7 +1,8 @@
 /**
  * New case step 4: four measured stat cells, the "Needs your attention" cards (ledger column
  * confirmation, unreadable files, files read by model) and the "Schemes found" lanes.
- * Imported cases are not mined, so every lane shows 0 — the same as the workbench sidebar.
+ * When the server mined the case, the summary shows the scheme count from that scan; otherwise every
+ * lane shows 0 and the note says why, the same as the workbench sidebar.
  */
 import { Check, Circle, CircleAlert, Columns3, FileText, Minus, ScanText, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -9,6 +10,7 @@ import {
   LEDGER_FIELDS, normalizedColumn, wasReadByModel,
   type ImportedCase, type ImportedEvidence,
 } from "../../state/caseIntake";
+import type { MiningState } from "../../state/caseMining";
 import { formatElapsed } from "./CaseExtractionStep";
 import { IntakeDocumentView } from "./IntakeDocumentView";
 
@@ -26,7 +28,7 @@ interface LedgerMapping {
 
 export type MappingSelections = Record<string, { column: number; confirmed: boolean }>;
 
-/** Same dots as the sidebar lanes. Counts are 0: imported cases have no mined schemes. */
+/** Same dots as the sidebar lanes, shown with 0 counts when the case was not mined. */
 const LANES = [
   { label: "Ready to draft", tone: "ready" },
   { label: "Needs review", tone: "review" },
@@ -42,6 +44,7 @@ interface CaseReviewProps {
   onEditEvidence: () => void;
   onSkipFile: (id: string) => void;
   onSelection: (key: string, column: number, confirmed: boolean) => void;
+  mining: MiningState;
 }
 
 /** Finds the required ledger mappings from files with usable source rows. */
@@ -141,8 +144,10 @@ function ConnectedDocumentReview({ file, onClose }: {
 
 /** Renders the review summary with measured counts, required confirmations and file actions. */
 export function CaseReviewStep({
-  details, files, elapsed, mappings, selections, onSelection, onEditEvidence, onSkipFile,
+  details, files, elapsed, mappings, selections, onSelection, onEditEvidence, onSkipFile, mining,
 }: CaseReviewProps) {
+  const mined = mining.status === "done" ? mining.scan : null;
+  const miningNote = mining.status === "failed" || mining.status === "unavailable" ? mining.note : null;
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const reviewTrigger = useRef<HTMLButtonElement | null>(null);
   const ledgers = files.filter((file) => file.role === "ledger" && file.source?.kind === "table");
@@ -183,7 +188,9 @@ export function CaseReviewStep({
         : !documents.length ? "None added"
           : docsRead === documents.length ? "All from text layer" : `${documents.length - docsRead} not read`,
     },
-    { label: "Schemes found", value: "—", detail: "Not mined for imported cases" },
+    mined
+      ? { label: "Schemes found", value: mined.schemes.toLocaleString("en-US"), detail: `Mined on the server in ${Math.round(mined.seconds)} s` }
+      : { label: "Schemes found", value: "—", detail: miningNote ? "Not mined" : "Not mined for imported cases" },
   ];
 
   /** Opens or closes the inline review for one connected document. */
@@ -335,17 +342,27 @@ export function CaseReviewStep({
 
         <aside className="nc-review-stack nc-lanes-col" aria-labelledby="nc-schemes-title">
           <h2 id="nc-schemes-title">Schemes found</h2>
-          <div className="nc-card nc-lanes">
-            {LANES.map(({ label, tone }) => (
-              <div className="nc-lane" key={label}>
-                <span className="nc-lane-dot" data-tone={tone} aria-hidden="true" />{label}
-                <span className="nc-mono nc-lane-count">0</span>
+          {mined ? (
+            <p className="nc-lanes-note">
+              {mined.schemes.toLocaleString("en-US")} {mined.schemes === 1 ? "scheme" : "schemes"} from {mined.ledger_rows.toLocaleString("en-US")} ledger
+              lines open in the workbench, ranked by the same scanner as Practice and Final. Evidence pulls (PBC) and accusations
+              are not available for uploaded cases.
+            </p>
+          ) : (
+            <>
+              <div className="nc-card nc-lanes">
+                {LANES.map(({ label, tone }) => (
+                  <div className="nc-lane" key={label}>
+                    <span className="nc-lane-dot" data-tone={tone} aria-hidden="true" />{label}
+                    <span className="nc-mono nc-lane-count">0</span>
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
-          <p className="nc-lanes-note">
-            Scheme mining doesn't run on imported cases yet, so the workbench opens with no schemes. Your files stay searchable in Evidence.
-          </p>
+              <p className="nc-lanes-note">
+                {miningNote ? `Schemes were not mined: ${miningNote}` : "Schemes were not mined for this case."} The workbench opens with no schemes. Your files stay searchable in Evidence.
+              </p>
+            </>
+          )}
         </aside>
       </div>
       {selected && <ConnectedDocumentReview key={selected.id} file={selected}

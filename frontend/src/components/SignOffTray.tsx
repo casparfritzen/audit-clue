@@ -6,7 +6,7 @@
 import { X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { getHostedBatchSignOffAvailability } from "../api/client";
-import { DATASET_LABELS, DRAFT_LIMITS, HOSTED_WORKBENCH } from "../config";
+import { datasetLabel, DRAFT_LIMITS, HOSTED_WORKBENCH } from "../config";
 import type { ReceiptBatch, TrayDraft } from "../state/useTray";
 import type { DatasetKey, ReceiptOutcome } from "../types/contract";
 import { formatClock } from "../utils/format";
@@ -106,7 +106,7 @@ export function SignOffTray({
             Sign-off tray
           </h2>
           <span className="min-w-0 truncate text-[13px] text-ink-muted">
-            {DATASET_LABELS[dataset]} · {drafts.length} of {DRAFT_LIMITS.maxDrafts}
+            {datasetLabel(dataset)} · {drafts.length} of {DRAFT_LIMITS.maxDrafts}
           </span>
           <button
             type="button"

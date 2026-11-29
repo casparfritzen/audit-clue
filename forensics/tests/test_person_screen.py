@@ -141,7 +141,7 @@ def test_self_approval_three_day_vs_full_year_delegation_and_reopen(tmp_path: Pa
     for i in range(3):
         rows.extend(
             _tx_pair(
-                f"GJ-2025-{100+i:05d}",
+                f"GJ-2095-{100+i:05d}",
                 f"2025-01-{29+i:02d}",
                 "General",
                 f"ACC-{i}",
@@ -156,7 +156,7 @@ def test_self_approval_three_day_vs_full_year_delegation_and_reopen(tmp_path: Pa
         day = (i % 20) + 1
         rows.extend(
             _tx_pair(
-                f"GJ-2025-{200+i:05d}",
+                f"GJ-2095-{200+i:05d}",
                 f"2025-{month:02d}-{day:02d}",
                 "General",
                 f"WIRE-{i}",
@@ -172,7 +172,7 @@ def test_self_approval_three_day_vs_full_year_delegation_and_reopen(tmp_path: Pa
         day = (i % 25) + 1
         rows.extend(
             _tx_pair(
-                f"GJ-2025-{500+i:05d}",
+                f"GJ-2095-{500+i:05d}",
                 f"2025-{month:02d}-{day:02d}",
                 "General",
                 f"WIR-C-{i}",
@@ -290,7 +290,7 @@ def test_over_limit_out_of_scope_and_access_rights_mismatch(tmp_path: Path) -> N
     # Elena (Buyer, limit 5k) approves a 40k AP invoice with no delegation
     rows.extend(
         _tx_pair(
-            "GJ-2025-00001",
+            "GJ-2095-00001",
             "2025-03-10",
             "Accounts Payable",
             "INV-900",
@@ -303,7 +303,7 @@ def test_over_limit_out_of_scope_and_access_rights_mismatch(tmp_path: Path) -> N
     # Frank (Sales manager, own function) approves Grace's (Operations) expense claim outside his dept/chain
     rows.extend(
         _tx_pair(
-            "GJ-2025-00002",
+            "GJ-2095-00002",
             "2025-03-12",
             "Expense Claims",
             "EC-101",
@@ -316,7 +316,7 @@ def test_over_limit_out_of_scope_and_access_rights_mismatch(tmp_path: Path) -> N
     # Grace (Ops technician, no 'post manual journals' right) prepares a manual General journal
     rows.extend(
         _tx_pair(
-            "GJ-2025-00003",
+            "GJ-2095-00003",
             "2025-03-15",
             "General",
             "MAN-77",
@@ -385,7 +385,7 @@ def test_related_party_late_disclosure_share_register_payroll_and_concentration(
     # Direct non-payroll wire to Irene + pre-disclosure supplier invoice to Shadow Parts LLC
     rows.extend(
         _tx_pair(
-            "GJ-2025-01001",
+            "GJ-2095-01001",
             "2025-02-10",
             "General",
             "W-1",
@@ -397,7 +397,7 @@ def test_related_party_late_disclosure_share_register_payroll_and_concentration(
     )
     rows.extend(
         _tx_pair(
-            "GJ-2025-01002",
+            "GJ-2095-01002",
             "2025-03-01",
             "Accounts Payable",
             "INV-SP-1",
@@ -411,7 +411,7 @@ def test_related_party_late_disclosure_share_register_payroll_and_concentration(
     for m in range(1, 7):
         rows.extend(
             _tx_pair(
-                f"GJ-2025-020{m:02d}",
+                f"GJ-2095-020{m:02d}",
                 f"2025-{m:02d}-25",
                 "Payroll",
                 f"PAYSLIP-2025-{m:02d}-3107",
@@ -430,7 +430,7 @@ def test_related_party_late_disclosure_share_register_payroll_and_concentration(
     ]:
         rows.extend(
             _tx_pair(
-                f"GJ-2025-021{m:02d}",
+                f"GJ-2095-021{m:02d}",
                 f"2025-{m:02d}-25",
                 "Payroll",
                 f"PAYSLIP-2025-{m:02d}-3103",
@@ -443,7 +443,7 @@ def test_related_party_late_disclosure_share_register_payroll_and_concentration(
     for m in (1, 2, 5, 6):
         rows.extend(
             _tx_pair(
-                f"GJ-2025-022{m:02d}",
+                f"GJ-2095-022{m:02d}",
                 f"2025-{m:02d}-25",
                 "Payroll",
                 f"PAYSLIP-2025-{m:02d}-3104",
@@ -459,7 +459,7 @@ def test_related_party_late_disclosure_share_register_payroll_and_concentration(
     for i in range(6):
         rows.extend(
             _tx_pair(
-                f"GJ-2025-030{i:02d}",
+                f"GJ-2095-030{i:02d}",
                 f"2025-0{(i%6)+1}-10",
                 "Accounts Payable",
                 f"INV-EX-{i}",
@@ -471,7 +471,7 @@ def test_related_party_late_disclosure_share_register_payroll_and_concentration(
         )
         rows.extend(
             _tx_pair(
-                f"GJ-2025-031{i:02d}",
+                f"GJ-2095-031{i:02d}",
                 f"2025-0{(i%6)+1}-11",
                 "Accounts Payable",
                 f"INV-G1-{i}",
@@ -484,7 +484,7 @@ def test_related_party_late_disclosure_share_register_payroll_and_concentration(
     for i in range(12):
         rows.extend(
             _tx_pair(
-                f"GJ-2025-032{i:02d}",
+                f"GJ-2095-032{i:02d}",
                 f"2025-0{(i%6)+1}-12",
                 "Accounts Payable",
                 f"INV-G2-{i}",
@@ -568,7 +568,7 @@ def test_clickhouse_loader_and_parameterized_query_with_mock_client(tmp_path: Pa
         ds / "ledger.csv",
         _ledger_headers(),
         _tx_pair(
-            "GJ-2025-99999",
+            "GJ-2095-99999",
             "2025-04-01",
             "General",
             "W-99",

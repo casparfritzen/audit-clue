@@ -70,8 +70,8 @@ def invalidate(dataset: str) -> None:
 
 def _cached_read(dataset: str, kind: str, fetch: Any) -> tuple[Any, str | None]:
     """Run `fetch()` at most once per TTL. Returns `(value, fetched_at)` or `(None, None)`."""
-    if not config.cortea_token_configured():
-        return None, None
+    if not config.cortea_token_configured() or dataset not in config.ALLOWED_DATASETS:
+        return None, None  # uploaded cases have no Cortea account: usage and claims are unknown
     key = (dataset, kind)
     with _LOCK:
         hit = _READ_CACHE.get(key)

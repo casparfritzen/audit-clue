@@ -65,6 +65,17 @@ def validate_dataset(dataset: str) -> str:
     return dataset
 
 
+def validate_read_dataset(dataset: str) -> str:
+    """Accept `practice`, `final` or an uploaded case id, for the read-only dataset routes only."""
+    from backend import cases
+
+    if dataset in ALLOWED_DATASETS:
+        return dataset
+    if cases.is_case_id(dataset):
+        return cases.validate_case_id(dataset)
+    raise ApiError(400, "unknown_dataset", "Unsupported dataset. Expected 'practice', 'final' or an uploaded case.")
+
+
 def validate_safe_id(value: str, label: str) -> str:
     """Accept `[A-Za-z0-9._-]{1,128}` without `..`; raise 400 otherwise."""
     cleaned = str(value or "").strip()
@@ -74,7 +85,7 @@ def validate_safe_id(value: str, label: str) -> str:
 
 
 def validate_entry_number(value: str) -> str:
-    """Accept a ledger Entry number (`GJ-2025-0033450`); reject Line IDs and unsafe text."""
+    """Accept a ledger Entry number (`GJ-2095-0033450`); reject Line IDs and unsafe text."""
     cleaned = str(value or "").strip()
     if not cleaned or ".." in cleaned or not ENTRY_NUMBER_RE.fullmatch(cleaned):
         raise ApiError(400, "invalid_entry_number", "Invalid Entry number.")

@@ -102,7 +102,7 @@ def test_renamer_business_calendar_and_seed_isolation() -> None:
     assert s1 < s2
     assert s1.year == plan_a.fiscal_year
 
-    sample = "Anron Manufacturing, Inc. GJ-2025-0001234 01/15/2025 2025-01-15 trial_balance/2025-12.csv 2026-01"
+    sample = f"Anron Manufacturing, Inc. GJ-{d1.year}-0001234 01/15/2025 2025-01-15 trial_balance/2025-12.csv 2026-01"
     shifted = plan_a.transform_text(sample, replace_empno=False)
     fy = plan_a.fiscal_year
     assert "Anron" not in shifted

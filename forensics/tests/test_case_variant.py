@@ -22,9 +22,10 @@ def test_case_variant_preserves_posting_balance(tmp_path: Path) -> None:
     with gzip.open(source / "ledger.csv.gz", "wt", newline="") as stream:
         writer = csv.DictWriter(stream, fieldnames=list(LEDGER_FIELDS))
         writer.writeheader()
+        posting_year = 2025
         shared = {
-            "Entry number": "GJ-2025-1", "Source": "Accounts Payable",
-            "Posting date": "02/03/2025", "Company": "Example Export Ltd.",
+            "Entry number": f"GJ-{posting_year}-1", "Source": "Accounts Payable",
+            "Posting date": f"02/03/{posting_year}", "Company": "Example Export Ltd.",
         }
         writer.writerow({**shared, "Account": "Service A", "Debit": "21.00"})
         writer.writerow({**shared, "Account": "Service B", "Debit": "23.00"})

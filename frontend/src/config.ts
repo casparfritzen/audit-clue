@@ -2,7 +2,7 @@
  * Central frontend configuration: API origin, request timeouts, contract bounds, check groupings,
  * and layout constants. Components import limits from here and never hardcode them.
  */
-import type { CheckCode, DatasetKey } from "./types/contract";
+import { isCaseDataset, type CheckCode, type DatasetKey, type ReleaseDatasetKey } from "./types/contract";
 
 const envApiBase = import.meta.env.VITE_API_BASE?.trim();
 
@@ -25,13 +25,28 @@ export const PRACTICE_CASES_PATH = "/api/intake/practice-cases";
 export const PRACTICE_CASE_LIMITS = { auditor: 100, signoffNote: 500 } as const;
 export const PRACTICE_CASE_MODEL = "gemini-4-neon";
 
-export const DATASETS: readonly DatasetKey[] = ["practice", "final"];
-export const DEFAULT_DATASET: DatasetKey = HOSTED_WORKBENCH ? "final" : "practice";
-export const DATASET_LABELS: Record<DatasetKey, string> = { practice: "Practice", final: "Final" };
-export const DATASET_COMPANIES: Record<DatasetKey, string> = {
+export const DATASETS: readonly ReleaseDatasetKey[] = ["practice", "final"];
+export const DEFAULT_DATASET: ReleaseDatasetKey = HOSTED_WORKBENCH ? "final" : "practice";
+const DATASET_LABELS: Record<ReleaseDatasetKey, string> = { practice: "Practice", final: "Final" };
+const DATASET_COMPANIES: Record<ReleaseDatasetKey, string> = {
   practice: "Anron Manufacturing, Inc.",
   final: "Final company",
 };
+
+/** Short dataset label; uploaded cases read "Uploaded case". */
+export function datasetLabel(dataset: DatasetKey): string {
+  return isCaseDataset(dataset) ? "Uploaded case" : DATASET_LABELS[dataset];
+}
+
+/** Company behind a dataset; uploaded cases use the client name entered in New Case instead. */
+export function datasetCompany(dataset: DatasetKey): string {
+  return isCaseDataset(dataset) ? "Uploaded case" : DATASET_COMPANIES[dataset];
+}
+
+/** Uploading a case to mine schemes needs the backend; the Vite mock fixtures cannot scan. */
+export const CASE_MINING = !MOCK_ENABLED;
+export const CASES_PATH = "/api/cases";
+export const CASE_UPLOAD_PATHS = /^\/api\/cases(?:\/case-[0-9a-f]{16}\/(?:files|scan))?$/;
 
 /** Request timeouts in milliseconds. Metered and write calls use the 90 s contract timeout. */
 export const TIMEOUTS_MS = {
@@ -41,6 +56,8 @@ export const TIMEOUTS_MS = {
   pbcRequest: 90_000,
   reading: 120_000,
   intake: 210_000,
+  caseUpload: 180_000,
+  caseScan: 230_000,
   reextract: 120_000,
   start2fa: 30_000,
   confirm: 90_000,

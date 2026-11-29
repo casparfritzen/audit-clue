@@ -395,6 +395,12 @@
 .nc-stage[data-state="active"] .nc-stage-count,
 .nc-stage[data-state="done"] .nc-stage-count { color: var(--color-ink); }
 .nc-stage-note { font-size: 12px; color: var(--color-ink-4); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nc-stage[data-state="failed"] .nc-stage-title,
+.nc-stage[data-state="failed"] .nc-stage-note { color: var(--color-bad-strong); }
+.nc-stage[data-state="failed"] .nc-stage-note,
+.nc-stage[data-state="unavailable"] .nc-stage-note { white-space: normal; color: var(--color-ink-3); }
+.nc-stage[data-state="failed"] .nc-stage-note { color: var(--color-bad-strong); }
+.nc-text-button { padding: 0; border: 0; background: none; font: inherit; color: var(--color-ink); text-decoration: underline; cursor: pointer; }
 
 .nc-stage-bar,
 .nc-file-bar { border-radius: 2px; background: var(--color-line-soft); overflow: hidden; }

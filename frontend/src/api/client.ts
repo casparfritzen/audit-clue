@@ -10,7 +10,7 @@
  * - The dev mock adapter loads only inside `vite dev` with `VITE_MOCK=1`. The guarded dynamic
  *   import is dead code in `vite build`, so no fixture reaches `dist/`.
  */
-import { API_BASE, MOCK_ENABLED, HOSTED_WORKBENCH, TIMEOUTS_MS } from "../config";
+import { API_BASE, CASE_UPLOAD_PATHS, MOCK_ENABLED, HOSTED_WORKBENCH, TIMEOUTS_MS } from "../config";
 import type {
   AccusationDraft,
   AccusationsResponse,
@@ -88,7 +88,8 @@ function asArray<T>(value: unknown): T[] {
 export const fetchTransport: Transport = async ({ method, path, body, timeoutMs }) => {
   const hostedBatchPost = method === "POST" && (path === HOSTED_BATCH_START || path === HOSTED_BATCH_CONFIRM);
   const hostedEvidencePost = method === "POST" && HOSTED_EVIDENCE_WRITE.test(path.split("?", 1)[0]);
-  if (HOSTED_WORKBENCH && method !== "GET" && !path.endsWith("/reading") && !hostedBatchPost && !hostedEvidencePost) {
+  const caseUploadPost = method === "POST" && CASE_UPLOAD_PATHS.test(path.split("?", 1)[0]);
+  if (HOSTED_WORKBENCH && method !== "GET" && !path.endsWith("/reading") && !hostedBatchPost && !hostedEvidencePost && !caseUploadPost) {
     return { status: 405, body: { error: "This action is locked in the hosted Workbench" } };
   }
   const raw = body instanceof Blob ? body : undefined;

@@ -39,6 +39,7 @@ import type {
   PbcUnavailable,
   Reading,
 } from "../types/contract";
+import { QUEUE_LANE_ORDER, firstQueueLead, queueLane } from "../utils/leadState";
 import type { Tone } from "../utils/semantics";
 import { failed, idle, loading, ready, type Loadable } from "./loadable";
 
@@ -235,6 +236,8 @@ export function useWorkbench() {
   const epochRef = useRef(0);
   const datasetRef = useRef<DatasetKey>(DEFAULT_DATASET);
   const selectedRef = useRef<string | null>(null);
+  /** Scheme the workbench picked by itself. Null once the operator selects a scheme. */
+  const autoPickedRef = useRef<string | null>(null);
   const pendingPullRef = useRef<string | null>(null);
   const indexEpochRef = useRef(-1);
   const leadsRef = useRef(leads);
@@ -243,6 +246,12 @@ export function useWorkbench() {
   overviewRef.current = overview;
   const entryIndexRef = useRef(entryIndex);
   entryIndexRef.current = entryIndex;
+  const claimsRef = useRef(claims);
+  claimsRef.current = claims;
+  const leadClaimsRef = useRef(leadClaims);
+  leadClaimsRef.current = leadClaims;
+  const leadReadingsRef = useRef(leadReadings);
+  leadReadingsRef.current = leadReadings;
 
   const ingestDetail = useCallback((lead: LeadDetail) => {
     setEntryIndex((prev) => ({
@@ -281,7 +290,7 @@ export function useWorkbench() {
   );
 
   /** Selects a scheme and loads its investigation bundle. */
-  const selectLead = useCallback(
+  const openLead = useCallback(
     (leadId: string) => {
       selectedRef.current = leadId;
       setSelectedLeadId(leadId);
@@ -292,6 +301,26 @@ export function useWorkbench() {
       void loadLead(datasetRef.current, leadId, epochRef.current, false);
     },
     [loadLead]
+  );
+
+  /** Operator selection. It ends automatic picking for this dataset. */
+  const selectLead = useCallback(
+    (leadId: string) => {
+      autoPickedRef.current = null;
+      openLead(leadId);
+    },
+    [openLead]
+  );
+
+  /** Opens the first row the sidebar shows (lane order, see `firstQueueLead`). */
+  const autoPickLead = useCallback(
+    (list: LeadsResponse, standing: Claim[] | null) => {
+      const first = firstQueueLead(list, standing, leadClaimsRef.current, leadReadingsRef.current);
+      if (first === null) return;
+      autoPickedRef.current = first.lead_id;
+      openLead(first.lead_id);
+    },
+    [openLead]
   );
 
   const loadDataset = useCallback(
@@ -320,8 +349,11 @@ export function useWorkbench() {
         setLeads(ready(payload));
         indexEpochRef.current = -1;
         if (selectedRef.current === null) {
-          const first = payload.leads[0] ?? payload.lookalikes[0];
-          if (first) selectLead(first.lead_id);
+          const standing =
+            overviewResult.status === "fulfilled" && overviewResult.value.claims !== null
+              ? overviewResult.value.claims
+              : claimsRef.current.claims;
+          autoPickLead(payload, standing);
         }
         // Gently prefetch read-only details for held schemes so sidebar lanes
         // distinguish "Ready to draft" vs "Needs review" immediately (0 PBC units).
@@ -351,7 +383,7 @@ export function useWorkbench() {
         setLeads((prev) => failed(describeError(leadsResult.reason), prev.data));
       }
     },
-    [ingestDetail, selectLead]
+    [autoPickLead, ingestDetail]
   );
 
   /** Switches dataset. Bumps the epoch first so in-flight responses for the old dataset are dropped. */
@@ -361,6 +393,7 @@ export function useWorkbench() {
       epochRef.current += 1;
       datasetRef.current = next;
       selectedRef.current = null;
+      autoPickedRef.current = null;
       indexEpochRef.current = -1;
       setDataset(next);
       setSelectedLeadId(null);
@@ -585,6 +618,22 @@ export function useWorkbench() {
       if (epochRef.current === epoch) setEntryIndex((prev) => ({ ...prev, building: false }));
     });
   }, []);
+
+  // Lanes are known only roughly at load: readings and claims arrive later. While the selection
+  // is still the automatic pick, move it when it drops below the topmost non-empty lane
+  // (for example its reading shows a failed blocking check). An operator selection never moves.
+  useEffect(() => {
+    const list = leads.data;
+    const picked = autoPickedRef.current;
+    if (list === null || picked === null || picked !== selectedLeadId) return;
+    const lanes = list.leads.map((lead) =>
+      queueLane(lead, leadClaims[lead.lead_id], claims.claims, false, leadReadings[lead.lead_id] ?? null)
+    );
+    const pickedIndex = list.leads.findIndex((lead) => lead.lead_id === picked);
+    if (pickedIndex < 0 || lanes.length === 0) return;
+    const topRank = Math.min(...lanes.map((lane) => QUEUE_LANE_ORDER.indexOf(lane)));
+    if (QUEUE_LANE_ORDER.indexOf(lanes[pickedIndex]) > topRank) autoPickLead(list, claims.claims);
+  }, [autoPickLead, claims.claims, leadClaims, leadReadings, leads.data, selectedLeadId]);
 
   useEffect(() => {
     void loadHealth();

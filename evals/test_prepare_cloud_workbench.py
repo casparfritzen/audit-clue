@@ -59,7 +59,7 @@ def test_final_pbc_cache_stages_only_allowlisted_files(tmp_path: Path) -> None:
     """Only entries/documents/readings/rendered files reach raw_data/pbc_cache/final/."""
     source = tmp_path / "final"
     for rel, data in {
-        "entries/GJ-2025-0000001.json": b"{}",
+        "entries/GJ-2095-0000001.json": b"{}",
         "documents/doc-1.meta.json": b"{}",
         "documents/doc-1.bin": b"x",
         "readings/abc.json": b"{}",
@@ -77,7 +77,7 @@ def test_final_pbc_cache_stages_only_allowlisted_files(tmp_path: Path) -> None:
     assert staged == [
         "raw_data/pbc_cache/final/documents/doc-1.bin",
         "raw_data/pbc_cache/final/documents/doc-1.meta.json",
-        "raw_data/pbc_cache/final/entries/GJ-2025-0000001.json",
+        "raw_data/pbc_cache/final/entries/GJ-2095-0000001.json",
         "raw_data/pbc_cache/final/readings/abc.json",
         "raw_data/pbc_cache/final/rendered/doc-1.p1.png",
     ]

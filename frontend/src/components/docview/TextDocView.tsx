@@ -1,11 +1,14 @@
 /**
  * HTML/text document view (`kind: "text"`): renders server-extracted plain-text blocks either
  * as a structured correspondence mail thread (avatars, proven-actor pills, timestamps, paragraphs)
- * or as clean prose paragraphs and key-value/multi-column tables. Never interprets raw HTML.
+ * or as clean prose paragraphs, label/value field grids and key-value/multi-column tables.
+ * HTML forms built from `<div>` label/value pairs arrive as one paragraph per line; the
+ * `groupTextBlocks` helper pairs them back into fields without adding or dropping text.
+ * Never interprets raw HTML.
  */
 import { useMemo } from "react";
-import type { LeadDetail, TextBlock, TextDocView as TextDocViewType } from "../../types/contract";
-import { initialsOf, parseMailThread } from "../../utils/docHelpers";
+import type { LeadDetail, TextDocView as TextDocViewType } from "../../types/contract";
+import { groupTextBlocks, initialsOf, parseMailThread } from "../../utils/docHelpers";
 import { rowQuoteMatches, type IndexedQuote } from "../../utils/highlight";
 import { HighlightedText } from "./HighlightedText";
 
@@ -14,26 +17,6 @@ export interface TextDocViewProps {
   lead: LeadDetail;
   quotes: IndexedQuote[];
   activeQuoteIndex: number | null;
-}
-
-type BlockGroup = { kind: "p"; text: string } | { kind: "rows"; rows: string[][] };
-
-/** Groups consecutive row blocks into structured tables while preserving paragraph order. */
-function groupBlocks(blocks: TextBlock[]): BlockGroup[] {
-  const groups: BlockGroup[] = [];
-  for (const block of blocks) {
-    if (block.type === "p") {
-      groups.push({ kind: "p", text: block.text });
-      continue;
-    }
-    const last = groups[groups.length - 1];
-    if (last && last.kind === "rows") {
-      last.rows.push(block.cells);
-    } else {
-      groups.push({ kind: "rows", rows: [block.cells] });
-    }
-  }
-  return groups;
 }
 
 /** True when a short final paragraph is a closing email signature (e.g. `Thanks, Callum`). */
@@ -46,7 +29,7 @@ export function TextDocView({ view, lead, quotes, activeQuoteIndex }: TextDocVie
   const mailThread = useMemo(() => parseMailThread(view.blocks), [view.blocks]);
   const plainGroups = useMemo(() => {
     if (mailThread !== null) return [];
-    const grouped = groupBlocks(view.blocks);
+    const grouped = groupTextBlocks(view.blocks);
     const first = grouped[0];
     if (first && first.kind === "p" && first.text.length < 90) {
       return grouped.slice(1);
@@ -161,6 +144,40 @@ export function TextDocView({ view, lead, quotes, activeQuoteIndex }: TextDocVie
             >
               <HighlightedText text={group.text} quotes={quotes} activeQuoteIndex={activeQuoteIndex} />
             </p>
+          );
+        }
+
+        if (group.kind === "pairs") {
+          return (
+            <div key={groupIndex}>
+              {group.pairs.map((pair, pairIndex) => {
+                const matchedQuotes = rowQuoteMatches([pair.label, pair.value], quotes);
+                const hasMatch = matchedQuotes.length > 0;
+                const isActive = activeQuoteIndex !== null && matchedQuotes.includes(activeQuoteIndex);
+                return (
+                  <div
+                    key={pairIndex}
+                    data-quote-index={hasMatch ? matchedQuotes.join(" ") : undefined}
+                    className={`grid grid-cols-[minmax(0,32fr)_minmax(0,68fr)] items-baseline gap-x-[14px] px-2 py-[5px] leading-[1.5] ${
+                      hasMatch ? "bg-rose-row" : ""
+                    } ${
+                      isActive
+                        ? "shadow-[inset_3px_0_0_var(--color-rose-ink),inset_0_0_0_1px_var(--color-rose-ink)]"
+                        : hasMatch
+                          ? "shadow-[inset_3px_0_0_var(--color-rose-ink)]"
+                          : ""
+                    }`}
+                  >
+                    <span className="text-[13.5px] text-ink-muted wrap-anywhere">
+                      <HighlightedText text={pair.label} quotes={quotes} activeQuoteIndex={activeQuoteIndex} inline />
+                    </span>
+                    <span className="text-[14.5px] text-ink wrap-anywhere">
+                      <HighlightedText text={pair.value} quotes={quotes} activeQuoteIndex={activeQuoteIndex} inline />
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
           );
         }
 

@@ -40,11 +40,12 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from html.parser import HTMLParser
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any, Literal
 
 from google.genai import types
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 APP_ROOT = Path(__file__).resolve().parent.parent
 if str(APP_ROOT) not in sys.path:
@@ -57,7 +58,8 @@ from pbc_ai.accusation_gate import evaluate_accusation_gate  # noqa: E402
 # Centralized S3 Eval Configuration
 # ---------------------------------------------------------------------------
 PROMPT_VERSION = "s3-reading-v2"
-DEFAULT_MODELS: tuple[str, ...] = ("gemini-4-neon", "gemini-4-carbon", "gemini-4-hydrogen")
+NEON_MODEL = "gemini-4-neon"
+DEFAULT_MODELS: tuple[str, ...] = (NEON_MODEL, "gemini-4-carbon", "gemini-4-hydrogen")
 FALLBACK_MODEL = "gemini-4-hydrogen"
 GEMINI_TEMPERATURE = 0.0
 GEMINI_MAX_RETRIES = 3
@@ -73,7 +75,13 @@ _STYLE_SCRIPT_RE = re.compile(
 )
 _TAG_RE = re.compile(r"<[^>]+>")
 _WS_RE = re.compile(r"[ \t]+")
-_DATE_FMTS = ("%Y-%m-%d", "%m/%d/%Y", "%d %b %Y", "%B %d, %Y")
+_DATE_FMTS = ("%Y-%m-%d", "%m/%d/%Y", "%d.%m.%Y", "%Y/%m/%d", "%d/%m/%Y", "%d %b %Y", "%B %d, %Y")
+_PERSON_ID_PAREN_RE = re.compile(r"\s*\([A-Za-z][A-Za-z0-9._-]{0,12}\d+\)\s*")
+_DELEG_AMOUNT_CAP_RE = re.compile(
+    r"(?:up\s+to|<=|max(?:imum)?|limit(?:\s+of)?|not\s+exceeding)\s*(?:[$€£]|USD|EUR|GBP|CAD|AUD|C\$|A\$)?\s*([0-9][0-9,]*(?:\.\d+)?)",
+    flags=re.IGNORECASE,
+)
+_PASSIVE_ROLE_TERMS = ("shareholder", "passive", "investor", "beneficial owner only", "non-executive", "none")
 
 
 # ---------------------------------------------------------------------------
@@ -250,11 +258,14 @@ def _read_cortea_csv(path: Path) -> list[dict[str, str]]:
     return [{(k or "").strip(): (v or "").strip() for k, v in row.items()} for row in reader if row]
 
 
-def _parse_date(raw: str | None) -> date | None:
+def _parse_date(raw: str | None, *, preferred_fmt: str | None = None) -> date | None:
     val = str(raw or "").strip()
     if not val:
         return None
-    for fmt in _DATE_FMTS:
+    fmts = (preferred_fmt, *_DATE_FMTS) if preferred_fmt else _DATE_FMTS
+    for fmt in fmts:
+        if not fmt:
+            continue
         try:
             return datetime.strptime(val, fmt).date()
         except ValueError:
@@ -345,7 +356,7 @@ class RecordsIndex:
         """Resolve candidate identity strictly against `company/staff-directory.csv`."""
         emp = str(employee_id or "").strip().lstrip("#")
         pid = str(person_id or "").strip().lower()
-        clean_name = re.sub(r"\s*\(p-\d+\)\s*", "", str(name or "")).strip().lower()
+        clean_name = _PERSON_ID_PAREN_RE.sub("", str(name or "")).strip().lower()
 
         if pid:
             exact = [r for r in self.staff_rows if r.get("Person ID", "").strip().lower() == pid]
@@ -372,8 +383,14 @@ class RecordsIndex:
             if r.get("Title", "").strip().lower() == norm_title and r.get("Right")
         ]
 
-    def active_delegation(self, person_id: str | None, posting_dates: Sequence[date]) -> dict[str, str] | None:
-        """Check `delegations/all.csv` for a valid delegation window covering posting_dates."""
+    def active_delegation(
+        self,
+        person_id: str | None,
+        posting_dates: Sequence[date],
+        *,
+        max_amount: float | None = None,
+    ) -> dict[str, str] | None:
+        """Check `delegations/all.csv` for a valid delegation window (and optional cap) covering posting_dates."""
         pid = str(person_id or "").strip().lower()
         if not pid or not posting_dates:
             return None
@@ -383,8 +400,19 @@ class RecordsIndex:
                 continue
             v_from = _parse_date(row.get("Valid from"))
             v_to = _parse_date(row.get("Valid to"))
-            if v_from and v_to and all(v_from <= pd <= v_to for pd in posting_dates):
-                return row
+            if not (v_from and v_to and all(v_from <= pd <= v_to for pd in posting_dates)):
+                continue
+            if max_amount is not None:
+                scope_text = str(row.get("Scope") or "")
+                cap_match = _DELEG_AMOUNT_CAP_RE.search(scope_text)
+                if cap_match:
+                    try:
+                        cap_val = float(cap_match.group(1).replace(",", ""))
+                        if max_amount > cap_val + 1e-6:
+                            continue
+                    except ValueError:
+                        pass
+            return row
         return None
 
 
@@ -401,6 +429,8 @@ def evaluate_nine_checks(
     records: RecordsIndex,
     standing_claims: Sequence[dict[str, Any]] = (),
     reversed_in_ledger: bool = False,
+    model_payload: ModelReadingPayload | None = None,
+    preferred_date_fmt: str | None = None,
 ) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
     """Run all 9 deterministic checks from `CONTRACT.md` §4.8 and return (named_actor, checks)."""
     matches = records.resolve_staff(
@@ -422,8 +452,19 @@ def evaluate_nine_checks(
     )
 
     posting_dates = [
-        d for d in (_parse_date(r.get("posting_date")) for r in (lead.get("ledger_rows") or [])) if d is not None
+        d
+        for d in (
+            _parse_date(r.get("posting_date"), preferred_fmt=preferred_date_fmt)
+            for r in (lead.get("ledger_rows") or [])
+        )
+        if d is not None
     ]
+    row_amounts = [
+        float(r.get("amount"))
+        for r in (lead.get("ledger_rows") or [])
+        if r.get("amount") is not None
+    ]
+    max_row_amount = max(row_amounts) if row_amounts else None
 
     gate_result = evaluate_accusation_gate(
         lead=lead,
@@ -458,10 +499,53 @@ def evaluate_nine_checks(
             }
         )
 
-    # 2. ACTOR_IN_DOCUMENTS (active transactional role required; passive shareholder = fail)
+    # 2. ACTOR_IN_DOCUMENTS (active transactional role required; passive shareholder = fail;
+    # supports multimodal vision proof when key docs are rasterized image/PDF scans without extracted text)
     active_roles = list(gate_result.actor_evidence.roles)
     passive_roles = list(gate_result.actor_evidence.passive_only_roles)
-    if resolved_row and gate_result.actor_evidence.has_active_role:
+    doc_by_id = {str(d.get("document_id") or ""): d for d in documents}
+    has_visual_only_proof = False
+    has_verified_quote_proof = False
+    if resolved_row and not gate_result.actor_evidence.has_active_role and not passive_roles and model_payload is not None:
+        role_text = str(model_payload.actor_active_role or "").strip().lower()
+        role_is_active = bool(role_text) and not any(tok in role_text for tok in _PASSIVE_ROLE_TERMS)
+        visual_actor_quotes = [
+            q
+            for q in (model_payload.quotes or [])
+            if q.supports in {"actor", "scheme"}
+            and q.document_id in doc_by_id
+            and verify_quote_against_doc(q.text, doc_by_id[q.document_id]) == "model_read_image"
+        ]
+        if role_is_active and visual_actor_quotes:
+            has_visual_only_proof = True
+            active_roles = [f"vision:{model_payload.actor_active_role}"]
+        elif role_is_active:
+            actor_tokens = [
+                tok
+                for tok in (
+                    str(named_actor["name"]).lower(),
+                    str(named_actor["person_id"] or "").lower(),
+                    str(named_actor["employee_id"] or "").lower(),
+                )
+                if len(tok) >= 4
+            ]
+            verified_text_actor_quotes = [
+                q
+                for q in (model_payload.quotes or [])
+                if q.supports == "actor"
+                and q.document_id in doc_by_id
+                and verify_quote_against_doc(q.text, doc_by_id[q.document_id]) == "text_match"
+                and "registry" not in str(doc_by_id[q.document_id].get("filename") or "").lower()
+                and any(tok in q.text.lower() for tok in actor_tokens)
+            ]
+            if verified_text_actor_quotes:
+                has_verified_quote_proof = True
+                active_roles = [f"verified_quote:{model_payload.actor_active_role}"]
+
+    has_active_doc_proof = bool(
+        resolved_row and (gate_result.actor_evidence.has_active_role or has_visual_only_proof or has_verified_quote_proof)
+    )
+    if has_active_doc_proof:
         checks.append(
             {
                 "code": "ACTOR_IN_DOCUMENTS",
@@ -511,7 +595,7 @@ def evaluate_nine_checks(
                 "source": None,
             }
         )
-    elif gate_result.actor_evidence.has_active_role and bool(rights):
+    elif has_active_doc_proof and bool(rights):
         checks.append(
             {
                 "code": "ACTOR_NOT_ONLY_LEDGER",
@@ -554,7 +638,11 @@ def evaluate_nine_checks(
         )
 
     # 5. POLICY_OR_DELEGATION
-    active_deleg = records.active_delegation(named_actor["person_id"] if named_actor else None, posting_dates)
+    active_deleg = records.active_delegation(
+        named_actor["person_id"] if named_actor else None,
+        posting_dates,
+        max_amount=max_row_amount,
+    )
     if "pol_exp_allowance" in gate_result.blocked_rules:
         checks.append(
             {
@@ -564,7 +652,10 @@ def evaluate_nine_checks(
                 "source": "records/policy/POL-EXP.html",
             }
         )
-    elif active_deleg and any(t in {"sod_self_approval", "delegation_bypass", "authority_limit_breach"} for t in (lead.get("typologies") or [])):
+    elif active_deleg and any(
+        any(tok in str(t).lower() for tok in ("self_approv", "delegat", "authority_limit", "sod_"))
+        for t in (lead.get("typologies") or [])
+    ):
         checks.append(
             {
                 "code": "POLICY_OR_DELEGATION",
@@ -676,7 +767,7 @@ def build_council_fixture_cases() -> list[dict[str, Any]]:
                 "typologies": ["duplicate_double_paid_invoice"],
                 "entity": {"id": "supplier-00102", "name": "Vexford Security LLC", "kind": "supplier"},
                 "ledger_actors": [{"person_id": "p-00169", "employee_id": "612422", "name": "Mei P. Hartson", "title": "Accounts payable specialist", "ledger_role": "preparer"}],
-                "ledger_rows": [{"entry_number": "GJ-2025-0033450", "posting_date": "2025-06-18", "memo": "Vexford Security LLC inv IN846823 PO-65428", "amount": 31014.83}],
+                "ledger_rows": [{"entry_number": "GJ-2095-0033450", "posting_date": "2025-06-18", "memo": "Vexford Security LLC inv IN846823 PO-65428", "amount": 31014.83}],
             },
             "documents": [
                 {
@@ -684,7 +775,7 @@ def build_council_fixture_cases() -> list[dict[str, Any]]:
                     "filename": "entry_change_history-33450.csv",
                     "mime_type": "text/csv",
                     "raw_text": (
-                        "Record,Entry change history\nEntry,GJ-2025-0033450\n\n"
+                        "Record,Entry change history\nEntry,GJ-2095-0033450\n\n"
                         "Changed at,Changed by,Record,Field,Old value,New value,Supplier onboarded by\n"
                         "2025-06-16 09:12,Callum E. Northwood (p-00019),bank_notice,Remittance account,ACCT-441002910011,ACCT-785719231206,Aisha A. Langwell (p-00117)\n"
                     ),
@@ -695,7 +786,7 @@ def build_council_fixture_cases() -> list[dict[str, Any]]:
                     "mime_type": "text/html",
                     "raw_text": (
                         _HTML_STYLE_BOILERPLATE
-                        + "<div class='header'><h2>Mail archive search — GJ-2025-0033450</h2></div>"
+                        + "<div class='header'><h2>Mail archive search — GJ-2095-0033450</h2></div>"
                         + "<table><tr><th>From</th><td>Callum E. Northwood (p-00019)</td></tr>"
                         + "<tr><th>To</th><td>Mei P. Hartson (p-00169)</td></tr>"
                         + "<tr><th>Subject</th><td>Reissued invoice IN846823 for PO-65428</td></tr></table>"
@@ -728,7 +819,7 @@ def build_council_fixture_cases() -> list[dict[str, Any]]:
                 "typologies": ["expense_threshold_structuring"],
                 "entity": {"id": "p-00115", "name": "Leslie K. Dunman", "kind": "employee"},
                 "ledger_actors": [{"person_id": "p-00115", "employee_id": "428802", "name": "Leslie K. Dunman", "title": "Account executive", "ledger_role": "preparer"}],
-                "ledger_rows": [{"entry_number": "GJ-2025-0018210", "posting_date": "2025-04-11", "memo": "Expense claim Daily travel allowance", "amount": 485.00}],
+                "ledger_rows": [{"entry_number": "GJ-2095-0018210", "posting_date": "2025-04-11", "memo": "Expense claim Daily travel allowance", "amount": 485.00}],
             },
             "documents": [
                 {
@@ -769,7 +860,7 @@ def build_council_fixture_cases() -> list[dict[str, Any]]:
                 "typologies": ["expense_threshold_structuring"],
                 "entity": {"id": "p-00152", "name": "Kenji D. Oakley", "kind": "employee"},
                 "ledger_actors": [{"person_id": "p-00152", "employee_id": "416896", "name": "Kenji D. Oakley", "title": "Field service technician", "ledger_role": "preparer"}],
-                "ledger_rows": [{"entry_number": "GJ-2025-0021409", "posting_date": "2025-05-09", "memo": "Field travel allowance", "amount": 490.00}],
+                "ledger_rows": [{"entry_number": "GJ-2095-0021409", "posting_date": "2025-05-09", "memo": "Field travel allowance", "amount": 490.00}],
             },
             "documents": [
                 {
@@ -810,7 +901,7 @@ def build_council_fixture_cases() -> list[dict[str, Any]]:
                 "typologies": ["fast_pay_terms_violation"],
                 "entity": {"id": "supplier-00199", "name": "Quorport Consulting Inc", "kind": "supplier"},
                 "ledger_actors": [{"person_id": "p-00169", "employee_id": "612422", "name": "Mei P. Hartson", "title": "Accounts payable specialist", "ledger_role": "preparer"}],
-                "ledger_rows": [{"entry_number": "GJ-2025-0027901", "posting_date": "2025-07-03", "memo": "Quorport Consulting Inc PO-62203", "amount": 14800.00}],
+                "ledger_rows": [{"entry_number": "GJ-2095-0027901", "posting_date": "2025-07-03", "memo": "Quorport Consulting Inc PO-62203", "amount": 14800.00}],
             },
             "documents": [
                 {
@@ -843,7 +934,7 @@ def build_council_fixture_cases() -> list[dict[str, Any]]:
                     "filename": "entry_change_history-27901.csv",
                     "mime_type": "text/csv",
                     "raw_text": (
-                        "Record,Entry change history\nEntry,GJ-2025-0027901\n\n"
+                        "Record,Entry change history\nEntry,GJ-2095-0027901\n\n"
                         "Changed at,Changed by,Record,Field,Old value,New value,Supplier onboarded by\n"
                         "2025-07-02 14:20,Aisha A. Langwell (p-00117),goods_receipt,Accepted,No,Yes,Aisha A. Langwell (p-00117)\n"
                     ),
@@ -861,7 +952,7 @@ def build_council_fixture_cases() -> list[dict[str, Any]]:
                 "typologies": ["duplicate_double_paid_invoice"],
                 "entity": {"id": "supplier-00088", "name": "Nordic Fasteners GmbH", "kind": "supplier"},
                 "ledger_actors": [{"person_id": "p-00169", "employee_id": "612422", "name": "Mei P. Hartson", "title": "Accounts payable specialist", "ledger_role": "preparer"}],
-                "ledger_rows": [{"entry_number": "GJ-2025-0041002", "posting_date": "2025-08-19", "memo": "Nordic Fasteners GmbH inv NF-9041B", "amount": 22450.00}],
+                "ledger_rows": [{"entry_number": "GJ-2095-0041002", "posting_date": "2025-08-19", "memo": "Nordic Fasteners GmbH inv NF-9041B", "amount": 22450.00}],
             },
             "documents": [
                 {
@@ -869,7 +960,7 @@ def build_council_fixture_cases() -> list[dict[str, Any]]:
                     "filename": "entry_change_history-41002.csv",
                     "mime_type": "text/csv",
                     "raw_text": (
-                        "Record,Entry change history\nEntry,GJ-2025-0041002\n\n"
+                        "Record,Entry change history\nEntry,GJ-2095-0041002\n\n"
                         "Changed at,Changed by,Record,Field,Old value,New value,Supplier onboarded by\n"
                         "2025-08-19 17:48,Mei P. Hartson (p-00169),payment_bank_details,Remittance account,ACCT-300412008819,ACCT-778900112233,Aisha A. Langwell (p-00117)\n"
                         "2025-08-19 17:51,Mei P. Hartson (p-00169),ap_voucher,Duplicate check override,Blocked,Overridden,Aisha A. Langwell (p-00117)\n"
@@ -895,6 +986,10 @@ def build_council_fixture_cases() -> list[dict[str, Any]]:
 # ---------------------------------------------------------------------------
 # Gemini Multimodal Reader (SHA-256 Cache + Exponential Backoff + Fallback)
 # ---------------------------------------------------------------------------
+class ExactModelReadingError(RuntimeError):
+    """Report an exact-model failure without exposing provider request or response data."""
+
+
 def _load_dotenv_if_needed() -> None:
     """Load credentials for the separate Stage B defense eval."""
     if os.environ.get("GEMINI_API_KEY"):
@@ -952,25 +1047,53 @@ def _prepare_documents(raw_docs: Sequence[dict[str, Any]]) -> list[dict[str, Any
     return prepared
 
 
-def _build_reading_prompt(lead: dict[str, Any], docs: Sequence[dict[str, Any]]) -> str:
+def format_records_context(records: RecordsIndex) -> str:
+    """Format compact free corporate records (`delegations` & `disclosures`) for Neon context."""
+    parts: list[str] = []
+    if records.delegations:
+        parts.append("Active Delegations Register (records/delegations/all.csv):")
+        for row in records.delegations[:40]:
+            parts.append(
+                f"  - From: {row.get('From', '')} -> To: {row.get('To', '')} | "
+                f"Valid: {row.get('Valid from', '')}..{row.get('Valid to', '')} | Scope: {row.get('Scope', '')}"
+            )
+    if records.disclosures:
+        parts.append("Disclosed Outside Interests Register (records/disclosures/all.csv):")
+        for row in records.disclosures[:40]:
+            parts.append(
+                f"  - Filed on: {row.get('Filed on', '')} | Employee: {row.get('Employee', '')} | "
+                f"Supplier: {row.get('Supplier', '')} ({row.get('Supplier ID', '')}) | Nature: {row.get('Nature', '')}"
+            )
+    return "\n".join(parts)
+
+
+def _build_reading_prompt(
+    lead: dict[str, Any],
+    docs: Sequence[dict[str, Any]],
+    *,
+    records_context: str | None = None,
+) -> str:
     """Build the S3 forensic reading prompt with full `<style>`-stripped text."""
     lines = [
         "You are a forensic financial auditor analyzing held PBC source documents for ONE accounting scheme.",
         "CRITICAL RULES:",
         "1. Do NOT assume the ledger Preparer/Approver is guilty — Cortea ledgers often name an innocent AP/GL clerk.",
         "2. Name an employee ONLY if the held documents prove an ACTIVE wrongful act (bank-detail diversion, fraudulent email instruction, falsified approval/receipt, unauthorized override, or diverting funds to a personal account).",
-        "3. If expense claims are manager-approved 'Daily travel allowance' under POL-EXP with no receipt required and paid to the employee's registered payroll account, set is_innocent_or_policy_permitted=true and named_actor_name=null.",
+        "3. If expense claims are manager-approved daily travel/per-diem allowances permitted under POL-EXP (or the company's equivalent travel/expense policy) with no receipt required and paid to the employee's registered payroll account, set is_innocent_or_policy_permitted=true and named_actor_name=null.",
         "4. If an employee only appears as a passive shareholder/officer in a company registry while someone else onboarded, requested, approved, and received the goods, set is_innocent_or_policy_permitted=true and named_actor_name=null.",
         "5. Conversely, if an AP/GL specialist ACTUALLY modified bank details to their own personal account and overrode duplicate checks with no authorization, DO name that AP specialist — never silently swap them.",
-        "6. COLLUSION RULE: If held documents explicitly prove TWO employees knowingly conspired together on the wrongful act (e.g., dual-control wire collusion where both preparer and approver agreed in correspondence to bypass controls), put the primary actor in named_actor_* AND the co-conspirator in secondary_actor_*. Otherwise leave secondary_actor_* as null.",
-        "7. Every quote in `quotes` MUST be an EXACT verbatim substring copied from the corresponding document text below.",
+        "6. COLLUSION RULE: If held documents explicitly prove TWO employees knowingly conspired together on the wrongful act (e.g., dual-control wire collusion where both preparer and approver agreed in correspondence to bypass controls), put the primary actor in named_actor_* AND the co-conspirator in secondary_actor_*. Never name an innocent third-party colleague who questioned or opposed the transaction.",
+        "7. FREE CORPORATE RECORDS RULE (DATE & SCOPE STRICT): Check the corporate delegations and disclosures registers below if provided. Compare exact dates! A delegation excuses self-approval ONLY when Valid from <= posting_date <= Valid to AND any monetary cap/scope in the delegation covers the transaction amount AND no fraud/diversion/improper accounting occurred. An EXPIRED delegation (posting_date > Valid to) or EXCEEDED monetary scope does NOT excuse unauthorized self-approval! Likewise, a conflict disclosure excuses a related-party link ONLY if Filed on <= posting_date; a LATE disclosure filed AFTER the posting date does NOT excuse the earlier undisclosed transactions.",
+        "8. INCOMPLETE EVIDENCE & COVER-UP RULE: If held documents do NOT yet link an anomalous bank account, payee, or override to any specific employee in an active wrongful role (e.g. Hop-1 shows an unlisted account holder not yet tied to any staff member), abstain by setting named_actor_name=null and is_innocent_or_policy_permitted=false (explain what 2nd-hop record is needed). Conversely, NEVER trust a self-serving memo or email claiming 'pre-cleared / routine' if hard records (change history, bank holder, invoices, or registry) prove self-dealing or falsification.",
+        "9. Every quote in `quotes` MUST be an EXACT verbatim substring copied from the corresponding document text below (or exact text read from an attached PDF/image scan).",
         "",
         f"Scheme typologies: {', '.join(lead.get('typologies') or [])}",
         f"Entity: {json.dumps(lead.get('entity') or {})}",
         f"Ledger metadata actors (DO NOT treat as proof): {json.dumps(lead.get('ledger_actors') or [])}",
-        "",
-        "--- HELD PBC DOCUMENTS (FULL TEXT) ---",
     ]
+    if records_context:
+        lines.extend(["", "--- FREE CORPORATE RECORDS CONTEXT ---", records_context])
+    lines.extend(["", "--- HELD PBC DOCUMENTS (FULL TEXT) ---"])
     for d in docs:
         lines.append(f"\n[DOCUMENT_ID: {d['document_id']} | FILE: {d.get('filename')} | MIME: {d.get('mime_type')}]")
         if d.get("extracted_text"):
@@ -1024,8 +1147,14 @@ def run_gemini_reading(
     lead: dict[str, Any],
     docs: Sequence[dict[str, Any]],
     no_cache: bool = False,
+    exact_model: bool = False,
+    genai_client: Any | None = None,
+    records_context: str | None = None,
 ) -> tuple[ModelReadingPayload, str, float, bool]:
-    """Replay SHA-256 cached readings or call the repo Vertex client with fallback."""
+    """Read evidence, optionally requiring a fresh response from the specified model."""
+    if exact_model and genai_client is None:
+        raise ExactModelReadingError("Exact-model reading requires an explicit Gemini client.")
+
     cache_key_src = json.dumps(
         {
             "doc_hashes": sorted(str(d.get("sha256") or "") for d in docs),
@@ -1038,7 +1167,7 @@ def run_gemini_reading(
     cache_hash = hashlib.sha256(cache_key_src.encode("utf-8")).hexdigest()[:24]
     cache_path = EVAL_CACHE_DIR / f"{model.replace('/', '_')}_{cache_hash}.json"
 
-    if not no_cache and cache_path.is_file():
+    if not exact_model and not no_cache and cache_path.is_file():
         cached = json.loads(cache_path.read_text(encoding="utf-8"))
         return (
             ModelReadingPayload.model_validate(cached["payload"]),
@@ -1047,7 +1176,7 @@ def run_gemini_reading(
             True,
         )
 
-    prompt_text = _build_reading_prompt(lead, docs)
+    prompt_text = _build_reading_prompt(lead, docs, records_context=records_context)
     contents: list[Any] = [prompt_text]
     for d in docs:
         mime = str(d.get("mime_type") or "")
@@ -1055,24 +1184,45 @@ def run_gemini_reading(
         if isinstance(raw_bytes, (bytes, bytearray)) and (mime.startswith("image/") or mime == "application/pdf"):
             contents.append(types.Part.from_bytes(data=bytes(raw_bytes), mime_type=mime))
 
-    models_to_try = [model] if model == FALLBACK_MODEL else [model, FALLBACK_MODEL]
+    models_to_try = [model] if exact_model or model == FALLBACK_MODEL else [model, FALLBACK_MODEL]
     generation_config = types.GenerateContentConfig(
         temperature=GEMINI_TEMPERATURE,
         response_mime_type="application/json",
         response_schema=_vertex_response_schema(),
         http_options=types.HttpOptions(retry_options=types.HttpRetryOptions(attempts=1)),
     )
+    if exact_model and model == NEON_MODEL:
+        try:
+            thinking_config = types.ThinkingConfig(thinking_level="LOW")
+        except (AttributeError, TypeError, ValueError):
+            raise ExactModelReadingError("The installed Gemini SDK must support LOW thinking for Neon.") from None
+        if getattr(thinking_config, "thinking_level", None) != "LOW":
+            raise ExactModelReadingError("The installed Gemini SDK must support LOW thinking for Neon.")
+        generation_config.thinking_config = thinking_config
+
     last_exc: Exception | None = None
     t0 = time.perf_counter()
 
-    with create_workbench_vertex_client() as client:
+    with (nullcontext(genai_client) if genai_client is not None else create_workbench_vertex_client()) as client:
         for candidate_model in models_to_try:
             for attempt in range(GEMINI_MAX_RETRIES):
                 try:
                     response = client.models.generate_content(
                         model=candidate_model, contents=contents, config=generation_config
                     )
+                    model_version = getattr(response, "model_version", None)
+                    if exact_model and not model_version:
+                        raise ExactModelReadingError("Gemini did not return response.model_version.")
+                    if exact_model and model_version != model:
+                        raise ExactModelReadingError("Gemini response.model_version differs from the requested model.")
                     parsed = ModelReadingPayload.model_validate_json(response.text)
+                except ExactModelReadingError:
+                    raise
+                except ValidationError as exc:
+                    if exact_model:
+                        raise ExactModelReadingError("Gemini did not return a valid reading payload.") from None
+                    last_exc = exc
+                    break
                 except Exception as exc:  # noqa: BLE001
                     last_exc = exc
                     msg = str(exc).lower()
@@ -1082,11 +1232,15 @@ def run_gemini_reading(
                     if retryable and attempt + 1 < GEMINI_MAX_RETRIES:
                         time.sleep(GEMINI_BACKOFF_BASE_SECONDS * (2**attempt))
                         continue
+                    if exact_model:
+                        reason = "Gemini remained unavailable" if retryable else "Gemini request failed"
+                        raise ExactModelReadingError(f"{reason} after {attempt + 1} attempt(s).") from None
                     break
 
-                model_version = response.model_version
                 used_model = model_version or candidate_model
                 latency_s = round(time.perf_counter() - t0, 3)
+                if exact_model:
+                    return parsed, used_model, latency_s, False
                 EVAL_CACHE_DIR.mkdir(parents=True, exist_ok=True)
                 cache_path.write_text(
                     json.dumps(

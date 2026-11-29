@@ -1,7 +1,7 @@
 /**
  * New case step 3: the four-stage strip (Read, Extract, Index, Mine schemes) and per-file rows.
  * Counts and bars follow the real per-file stage events of the import run; the timer is wall clock.
- * Scheme mining does not run for imported cases, so that stage stays visibly "not run".
+ * "Mine schemes" uploads the ledger and records and runs the server scanner (state/caseMining.ts).
  */
 import {
   BookOpen, Check, CircleAlert, CircleCheck, Clock3, Database, FileCode, FileQuestion, FileText,
@@ -12,6 +12,7 @@ import {
   EVIDENCE_ROLES, evidenceExtension, wasReadByModel,
   type EvidenceStage, type ImportedEvidence, type PendingEvidence,
 } from "../../state/caseIntake";
+import type { MiningState } from "../../state/caseMining";
 
 export interface ActiveEvidence {
   id: string;
@@ -25,6 +26,8 @@ interface CaseExtractionStepProps {
   elapsed: number;
   running: boolean;
   onLeave: () => void;
+  mining: MiningState;
+  onRetryMining: () => void;
 }
 
 /** Fraction of a file's bar reached when each stage starts. */
@@ -68,7 +71,53 @@ function Bar({ value, label, tone, className }: { value: number; label: string; 
 }
 
 /** Presents the four stages and per-file outcomes for the current extraction run. */
-export function CaseExtractionStep({ files, results, activeFile, elapsed, running, onLeave }: CaseExtractionStepProps) {
+/** Formats a byte count in MB with one decimal. */
+function megabytes(bytes: number): string {
+  return (bytes / (1024 * 1024)).toFixed(1);
+}
+
+/** The fourth stage: upload progress, then the server scan, then the scheme count or the reason. */
+function MineStage({ mining, onRetry }: { mining: MiningState; onRetry: () => void }) {
+  const number = new Intl.NumberFormat();
+  const view = mining.status === "running" && mining.progress?.phase === "upload"
+    ? {
+        state: "active", count: `${mining.progress.filesDone}/${mining.progress.filesTotal}`,
+        value: mining.progress.bytesTotal ? mining.progress.bytesDone / mining.progress.bytesTotal : 0,
+        note: `Uploading ${megabytes(mining.progress.bytesDone)} of ${megabytes(mining.progress.bytesTotal)} MB`,
+      }
+    : mining.status === "running"
+      ? { state: "active", count: "…", value: 1, note: mining.progress ? "Scanning on the workbench server" : "Starting" }
+      : mining.status === "done"
+        ? {
+            state: "done", count: number.format(mining.scan.schemes), value: 1,
+            note: `${mining.scan.schemes === 1 ? "scheme" : "schemes"} · ${number.format(mining.scan.ledger_rows)} lines in ${Math.round(mining.scan.seconds)} s`,
+          }
+        : mining.status === "idle"
+          ? { state: "pending", count: "—", value: 0, note: "Starts after extraction" }
+          : { state: mining.status === "failed" ? "failed" : "unavailable", count: "—", value: 0, note: mining.note };
+  const busy = mining.status === "running";
+  return (
+    <div className="nc-stage" data-state={view.state}>
+      <div className="nc-stage-title">
+        {view.state === "done" ? <CircleCheck size={13} aria-hidden="true" />
+          : busy ? <LoaderCircle size={13} className="spin" aria-hidden="true" />
+          : view.state === "failed" ? <CircleAlert size={13} aria-hidden="true" />
+          : <Radar size={13} aria-hidden="true" />}
+        <span>Mine schemes</span>
+      </div>
+      <span className="nc-stage-count nc-mono">{view.count}</span>
+      <Bar className="nc-stage-bar" value={view.value} label="Mine schemes progress" tone={view.state === "done" ? "ok" : view.state === "failed" ? "bad" : "ink"} />
+      <span className="nc-stage-note" title={view.note}>
+        {view.note}
+        {mining.status === "failed" && (
+          <> · <button type="button" className="nc-text-button" onClick={onRetry}>Retry</button></>
+        )}
+      </span>
+    </div>
+  );
+}
+
+export function CaseExtractionStep({ files, results, activeFile, elapsed, running, onLeave, mining, onRetryMining }: CaseExtractionStepProps) {
   const total = files.length;
   const read = results.length + Number(activeFile !== null && activeFile.stage !== "read");
   const extracted = results.filter((file) => file.status === "extracted").length + Number(activeFile?.stage === "index");
@@ -93,8 +142,9 @@ export function CaseExtractionStep({ files, results, activeFile, elapsed, runnin
     return done ? "done" : active ? "active" : "pending";
   });
   const resultById = new Map(results.map((file) => [file.id, file]));
-  const title = running ? "Extracting evidence" : "Extraction complete";
-  const subtitle = running
+  const mineBusy = mining.status === "running";
+  const title = running ? "Extracting evidence" : mineBusy ? "Mining schemes" : "Extraction complete";
+  const subtitle = running || mineBusy
     ? "You can leave this page — we'll keep going and tell you when it's ready."
     : failed
       ? `${failed} ${failed === 1 ? "file" : "files"} couldn't be read. Review what we found before you start.`
@@ -106,7 +156,7 @@ export function CaseExtractionStep({ files, results, activeFile, elapsed, runnin
         <div className="nc-heading">
           <h1 id="new-case-title" tabIndex={-1}>{title}</h1>
           <p>{subtitle}</p>
-          {running && (
+          {(running || mineBusy) && (
             <button type="button" className="nc-button nc-secondary nc-small nc-leave" onClick={onLeave}>Back to workbench</button>
           )}
         </div>
@@ -128,12 +178,7 @@ export function CaseExtractionStep({ files, results, activeFile, elapsed, runnin
             </div>
           );
         })}
-        <div className="nc-stage" data-state="unavailable">
-          <div className="nc-stage-title"><Radar size={13} aria-hidden="true" /><span>Mine schemes</span></div>
-          <span className="nc-stage-count nc-mono">—</span>
-          <Bar className="nc-stage-bar" value={0} label="Mine schemes progress" tone="ink" />
-          <span className="nc-stage-note">Not run for imported cases</span>
-        </div>
+        <MineStage mining={mining} onRetry={onRetryMining} />
       </div>
 
       <div className="nc-card nc-results" aria-label="File extraction results" aria-live="polite">

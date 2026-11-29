@@ -13,6 +13,8 @@ Use cases:
 
 from __future__ import annotations
 
+import csv
+import gzip
 import hashlib
 import json
 import re
@@ -30,7 +32,25 @@ from backend.security import sanitize_error_message
 from forensics.tests.ch_ledger import requires_clickhouse
 
 APP_ROOT = Path(__file__).resolve().parent.parent
-NORTHWOOD_ENTRY = "GJ-2025-0033450"
+
+
+def _practice_entry() -> str:
+    """Resolve the known Practice line when the organizer ledger is installed."""
+    ledger = APP_ROOT / "raw_data" / "practice" / "ledger.csv.gz"
+    if not ledger.exists():
+        return "fixture-entry"
+    with gzip.open(ledger, "rt", encoding="utf-8-sig") as stream:
+        rows = csv.reader(stream)
+        header = next(row for row in rows if "Line ID" in row and "Entry number" in row)
+        line_index = header.index("Line ID")
+        return next(
+            (row[header.index("Entry number")] for row in rows
+             if len(row) > line_index and row[line_index] == "JEL-00079921"),
+            "fixture-entry",
+        )
+
+
+NORTHWOOD_ENTRY = _practice_entry()
 DELETED_FIELDS = {"risk_score", "evoi_score", "prosecutor_confidence", "defense_benign_score", "verdict", "bbox", "html_preview", "sandbox_code", "primary_person"}
 GOOD_REASONING = (
     "Held change history entry_change_history-33450.csv shows Callum E. Northwood changed the "
@@ -350,7 +370,7 @@ def test_clickhouse_fallback_is_logged(client, monkeypatch, caplog, failure, war
 def test_pbc_rejects_foreign_entry_and_deleted_fields(client: TestClient) -> None:
     lead = _lead_with_entry(client, NORTHWOOD_ENTRY)
     url = "/api/datasets/practice/pbc/request"
-    assert client.post(url, json={"lead_id": lead["lead_id"], "transaction_id": "GJ-2025-0000001"}).json()["error"] == "entry_not_in_lead"
+    assert client.post(url, json={"lead_id": lead["lead_id"], "transaction_id": "GJ-2095-0000001"}).json()["error"] == "entry_not_in_lead"
     extra = client.post(url, json={"lead_id": lead["lead_id"], "transaction_id": NORTHWOOD_ENTRY, "confirm_live": True})
     assert extra.status_code == 422 and extra.json()["errors"][0]["field"] == "confirm_live"
 

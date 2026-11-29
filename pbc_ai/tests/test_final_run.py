@@ -64,15 +64,15 @@ def test_delegations_filter_date_scope_and_entry_participant_before_cap(tmp_path
     assert len(staff_index.delegations) == 300
     common = {"Preparer ID": "p-00003", "Source": "General", "Memo": "Close accrual"}
     rows = [
-        {**common, "Entry number": "GJ-2025-1", "Posting date": "01/29/2025", "Approver ID": "p-00001"},
-        {**common, "Entry number": "GJ-2025-2", "Posting date": "2025-11-28", "Approver ID": "p-00002"},
-        {**common, "Entry number": "GJ-2025-3", "Posting date": "2025-11-28", "Approver ID": "p-00002",
+        {**common, "Entry number": "GJ-2095-1", "Posting date": "01/29/2025", "Approver ID": "p-00001"},
+        {**common, "Entry number": "GJ-2095-2", "Posting date": "2025-11-28", "Approver ID": "p-00002"},
+        {**common, "Entry number": "GJ-2095-3", "Posting date": "2025-11-28", "Approver ID": "p-00002",
          "Source": "Cash Disbursements", "Memo": "Wire payment to supplier"},
     ]
     matches = _relevant_delegations(staff_index, rows, [])
     assert [(row["To"], row["matching_entry_numbers"]) for row in matches] == [
-        ("Alice Example (p-00001)", ["GJ-2025-1"]),
-        ("Bob Example (p-00002)", ["GJ-2025-2"]),
+        ("Alice Example (p-00001)", ["GJ-2095-1"]),
+        ("Bob Example (p-00002)", ["GJ-2095-2"]),
     ]
 
 
@@ -297,10 +297,10 @@ def _build_fixture_dataset(
     )
 
     entries = [
-        ("GJ-2026-0000001", "03/10/2026", "Accounts Payable", "INV-1001", "Northstar Parts LLC inv INV-1001", "AP 001", 12500.0),
-        ("GJ-2026-0000002", "03/14/2026", "Accounts Payable", "R-INV-1001", "Northstar Parts LLC inv R-INV-1001", "AP 001", 12500.0),
-        ("GJ-2026-0000003", "04/02/2026", "General", "WIRE-901", "Wire payment - ShellCo Ventures consulting", "CASH 001", 65000.0),
-        ("GJ-2026-0000004", "04/09/2026", "General", "WIRE-902", "Wire payment - ShellCo Ventures consulting", "CASH 001", 65000.0),
+        ("GJ-2096-0000001", "03/10/2026", "Accounts Payable", "INV-1001", "Northstar Parts LLC inv INV-1001", "AP 001", 12500.0),
+        ("GJ-2096-0000002", "03/14/2026", "Accounts Payable", "R-INV-1001", "Northstar Parts LLC inv R-INV-1001", "AP 001", 12500.0),
+        ("GJ-2096-0000003", "04/02/2026", "General", "WIRE-901", "Wire payment - ShellCo Ventures consulting", "CASH 001", 65000.0),
+        ("GJ-2096-0000004", "04/09/2026", "General", "WIRE-902", "Wire payment - ShellCo Ventures consulting", "CASH 001", 65000.0),
     ]
 
     ledger_path = ds_dir / "ledger.csv.gz"
@@ -375,16 +375,16 @@ def _build_fixture_dataset(
     )
 
     bundles: dict[str, list[tuple[str, str, str]]] = {
-        "GJ-2026-0000001": [
+        "GJ-2096-0000001": [
             ("entry_change_history-1.csv", "text/csv", ch_csv),
             ("account_holder-ACCT-99999999.html", "text/html", ah_html),
         ],
-        "GJ-2026-0000002": [
+        "GJ-2096-0000002": [
             ("entry_change_history-2.csv", "text/csv", ch_csv),
             ("account_holder-ACCT-99999999.html", "text/html", ah_html),
         ],
-        "GJ-2026-0000003": [("payment_instruction-3.html", "text/html", wire_html)],
-        "GJ-2026-0000004": [("payment_instruction-4.html", "text/html", wire_html)],
+        "GJ-2096-0000003": [("payment_instruction-3.html", "text/html", wire_html)],
+        "GJ-2096-0000004": [("payment_instruction-4.html", "text/html", wire_html)],
     }
 
     if as_local_case:
@@ -451,7 +451,7 @@ def test_refuses_final_without_flags_or_env(tmp_path: Path, monkeypatch: pytest.
     raw_dir = tmp_path / "raw_data"
     _, bundles = _build_fixture_dataset(raw_dir, "final")
     cfg = load_final_config(dataset="final", raw_data_dir=raw_dir)
-    _seed_scan_and_plan(cfg.state_dir, ["GJ-2026-0000001"])
+    _seed_scan_and_plan(cfg.state_dir, ["GJ-2096-0000001"])
     fake = FakeCorteaClient(raw_dir / "pbc_cache" / "final", bundles)
 
     approve_path = cfg.state_dir / "approvals.json"
@@ -463,11 +463,11 @@ def test_refuses_final_without_flags_or_env(tmp_path: Path, monkeypatch: pytest.
                     "approved": True,
                     "name": "Elena R. Vance",
                     "employee_id": "500010",
-                    "transaction_ids": ["GJ-2026-0000001"],
-                    "document_ids": ["doc-GJ-2026-0000001-1"],
+                    "transaction_ids": ["GJ-2096-0000001"],
+                    "document_ids": ["doc-GJ-2096-0000001-1"],
                     "gate_allowed": True,
                     "gate_rules": ["passed_all_rules"],
-                    "reasoning": "Verified active bank notice diversion on GJ-2026-0000001 to personal account.",
+                    "reasoning": "Verified active bank notice diversion on GJ-2096-0000001 to personal account.",
                 }
             ]
         },
@@ -521,7 +521,7 @@ def test_never_exceeds_unit_ceiling(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     cfg_default = load_final_config(dataset="final", raw_data_dir=raw_dir)
     _seed_scan_and_plan(
         cfg_default.state_dir,
-        ["GJ-2026-0000001", "GJ-2026-0000002", "GJ-2026-0000003", "GJ-2026-0000004"],
+        ["GJ-2096-0000001", "GJ-2096-0000002", "GJ-2096-0000003", "GJ-2096-0000004"],
     )
     fake = FakeCorteaClient(raw_dir / "pbc_cache" / "final", bundles)
 
@@ -588,10 +588,10 @@ def test_never_requests_same_entry_twice(tmp_path: Path, monkeypatch: pytest.Mon
     _, bundles = _build_fixture_dataset(raw_dir, "final")
     cfg = load_final_config(dataset="final", raw_data_dir=raw_dir)
 
-    # Three leads all pointing to the same Entry number GJ-2026-0000001
+    # Three leads all pointing to the same Entry number GJ-2096-0000001
     _seed_scan_and_plan(
         cfg.state_dir,
-        ["GJ-2026-0000001", "GJ-2026-0000001", "GJ-2026-0000001"],
+        ["GJ-2096-0000001", "GJ-2096-0000001", "GJ-2096-0000001"],
     )
     fake = FakeCorteaClient(raw_dir / "pbc_cache" / "final", bundles)
 
@@ -604,7 +604,7 @@ def test_never_requests_same_entry_twice(tmp_path: Path, monkeypatch: pytest.Mon
         injected_client=fake,
         verbose=False,
     )
-    assert fake.pbc_calls == [["GJ-2026-0000001"]]
+    assert fake.pbc_calls == [["GJ-2096-0000001"]]
     assert fake.units_charged == 1
     assert state["units_spent_total"] == 1
     assert len(state["outcomes_by_lead"]) == 3
@@ -620,7 +620,7 @@ def test_never_requests_same_entry_twice(tmp_path: Path, monkeypatch: pytest.Mon
         injected_client=fake,
         verbose=False,
     )
-    assert fake.pbc_calls == [["GJ-2026-0000001"]]
+    assert fake.pbc_calls == [["GJ-2096-0000001"]]
     assert fake.units_charged == 1
 
 
@@ -683,8 +683,8 @@ def _submit_fixture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[An
     _seed_investigation_state(
         cfg.state_dir,
         [
-            _outcome("lead-001", "accuse_candidate", "Elena R. Vance", "500010", ["GJ-2026-0000001"]),
-            _outcome("lead-002", "gate_blocked", "Passive P. Holder", "500040", ["GJ-2026-0000002"]),
+            _outcome("lead-001", "accuse_candidate", "Elena R. Vance", "500010", ["GJ-2096-0000001"]),
+            _outcome("lead-002", "gate_blocked", "Passive P. Holder", "500040", ["GJ-2096-0000002"]),
         ],
     )
     run_shortlist_stage(cfg, verbose=False)
@@ -707,7 +707,7 @@ def operator_claims_fixture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     _build_fixture_dataset(raw)
     cfg = load_final_config(dataset="final", raw_data_dir=raw)
     fake = FakeCorteaClient(raw / "pbc_cache" / "final", {})
-    entry = "GJ-2026-0000001"
+    entry = "GJ-2096-0000001"
     doc = "held-fixture"
     (fake.documents_dir / f"{doc}.bin").write_bytes(b"Operator-reviewed fixture.")
     _atomic_write_json(fake.documents_dir / f"{doc}.meta.json", {"document_id": doc})
@@ -789,7 +789,7 @@ def test_operator_claims_skip_existing_service_claim(operator_claims_fixture) ->
     ({"reasoning": "short"}, "reasoning"),
     ({"reasoning": "X" * 3801}, "50–3800"),
     ({"transaction_ids": ["OTHER-123"]}, "GJ- Entry numbers"),
-    ({"transaction_ids": ["GJ-2026-9999999"]}, "missing from the downloaded ledger"),
+    ({"transaction_ids": ["GJ-2096-9999999"]}, "missing from the downloaded ledger"),
     ({"document_ids": ["not-held"]}, "not held"),
 ])
 def test_operator_claims_validate_entire_file_before_submit(operator_claims_fixture, override, error) -> None:
@@ -860,7 +860,7 @@ def test_submit_refuses_gate_blocked_and_unapproved_candidates(
     sub_res = run_submit_stage(cfg, approve_file=approve_file, i_am_sure_final=True, injected_client=fake, verbose=False)
     assert sub_res["submitted_this_run"] == 1
     assert fake.accuse_calls[0]["name"] == "Elena R. Vance"
-    assert fake.accuse_calls[0]["transaction_ids"] == ["GJ-2026-0000001"]
+    assert fake.accuse_calls[0]["transaction_ids"] == ["GJ-2096-0000001"]
     acc_id = sub_res["receipts"][0]["accusation_id"]
     assert acc_id == "acc-001"
 
@@ -902,8 +902,8 @@ def test_submit_refuses_candidate_absent_from_investigation_state(
                 "approved": True,
                 "name": "Nobody N. Investigated",
                 "employee_id": "500099",
-                "transaction_ids": ["GJ-2026-0000003"],
-                "document_ids": ["doc-GJ-2026-0000003-1"],
+                "transaction_ids": ["GJ-2096-0000003"],
+                "document_ids": ["doc-GJ-2096-0000003-1"],
                 "gate_allowed": True,
                 "gate_rules": ["passed_all_rules"],
                 "reasoning": "Hand-written candidate that investigate never produced.",
@@ -924,9 +924,9 @@ def test_submit_refuses_candidate_absent_from_investigation_state(
 @pytest.mark.parametrize(
     "field,value",
     [
-        ("transaction_ids", ["GJ-2026-0000001", "GJ-2026-0000004"]),
-        ("transaction_ids", ["GJ-2026-0000004"]),
-        ("document_ids", ["doc-GJ-2026-0000001-1", "doc-GJ-2026-0000004-1"]),
+        ("transaction_ids", ["GJ-2096-0000001", "GJ-2096-0000004"]),
+        ("transaction_ids", ["GJ-2096-0000004"]),
+        ("document_ids", ["doc-GJ-2096-0000001-1", "doc-GJ-2096-0000004-1"]),
         ("employee_id", "500011"),
         ("name", "Elena R. Vane"),
     ],
@@ -958,8 +958,8 @@ def test_submit_refuses_person_blocked_on_another_lead(tmp_path: Path, monkeypat
     _seed_investigation_state(
         cfg.state_dir,
         [
-            _outcome("lead-001", "accuse_candidate", "Elena R. Vance", "500010", ["GJ-2026-0000001"]),
-            _outcome("lead-003", "gate_blocked", "Elena R. Vance", "500010", ["GJ-2026-0000003"], gate_rules=["prior_disclosure"]),
+            _outcome("lead-001", "accuse_candidate", "Elena R. Vance", "500010", ["GJ-2096-0000001"]),
+            _outcome("lead-003", "gate_blocked", "Elena R. Vance", "500010", ["GJ-2096-0000003"], gate_rules=["prior_disclosure"]),
         ],
     )
     run_shortlist_stage(cfg, verbose=False)
@@ -982,7 +982,7 @@ def test_shortlist_warns_and_demotes_approval_only_bystander(tmp_path: Path) -> 
         "accuse_candidate",
         "Bystander B. Approver",
         "500020",
-        ["GJ-2026-0000001"],
+        ["GJ-2096-0000001"],
         typologies=["authority_limit_no_delegation"],
         roles=["requester", "approver", "supplier_onboarder"],
     )
@@ -992,7 +992,7 @@ def test_shortlist_warns_and_demotes_approval_only_bystander(tmp_path: Path) -> 
         "accuse_candidate",
         "Diverter D. Manager",
         "500030",
-        ["GJ-2026-0000002"],
+        ["GJ-2096-0000002"],
         typologies=["authority_limit_no_delegation"],
         roles=["approver", "correspondence_author", "change_history_actor"],
     )
@@ -1034,7 +1034,7 @@ def test_resume_after_kill_switch_interruption(tmp_path: Path, monkeypatch: pyte
     cfg = load_final_config(dataset="final", raw_data_dir=raw_dir)
     _seed_scan_and_plan(
         cfg.state_dir,
-        ["GJ-2026-0000001", "GJ-2026-0000002", "GJ-2026-0000003", "GJ-2026-0000004"],
+        ["GJ-2096-0000001", "GJ-2096-0000002", "GJ-2096-0000003", "GJ-2096-0000004"],
     )
 
     def _plant_kill_switch_after_two(fc: FakeCorteaClient) -> None:
@@ -1061,7 +1061,7 @@ def test_resume_after_kill_switch_interruption(tmp_path: Path, monkeypatch: pyte
     assert "kill_switch" in str(part1["stop_reason"])
     assert part1["units_spent_total"] == 2
     assert len(part1["outcomes_by_lead"]) == 2
-    assert fake.pbc_calls == [["GJ-2026-0000001"], ["GJ-2026-0000002"]]
+    assert fake.pbc_calls == [["GJ-2096-0000001"], ["GJ-2096-0000002"]]
 
     # Clear kill switch and run the exact same command: resumes at lead 3, spends 2 more (total 4)
     cfg.kill_switch_path.unlink()
@@ -1079,10 +1079,10 @@ def test_resume_after_kill_switch_interruption(tmp_path: Path, monkeypatch: pyte
     assert part2["units_spent_total"] == 4
     assert len(part2["outcomes_by_lead"]) == 4
     assert fake.pbc_calls == [
-        ["GJ-2026-0000001"],
-        ["GJ-2026-0000002"],
-        ["GJ-2026-0000003"],
-        ["GJ-2026-0000004"],
+        ["GJ-2096-0000001"],
+        ["GJ-2096-0000002"],
+        ["GJ-2096-0000003"],
+        ["GJ-2096-0000004"],
     ]
 
 
@@ -1184,7 +1184,7 @@ def test_final_accusation_requires_linked_cited_actor(
     monkeypatch.setenv("ALLOW_MAIN_CASE_PBC", "true")
     raw_dir = tmp_path / "raw_data"
     dataset, bundles = _build_fixture_dataset(raw_dir, "final")
-    entry = "GJ-2026-0000001"
+    entry = "GJ-2096-0000001"
     actor = bundles[entry][0]
     bundles[entry] = [("receipt.csv", "text/csv", "Supplier,Description\nOther Supplier LLC,Routine receipt")] * 6 + [actor]
     if mode == "defense":
@@ -1208,7 +1208,7 @@ def test_final_accusation_requires_linked_cited_actor(
         decision, docs, model, cached = original(self, **kwargs)
         assert decision.decision == "accuse"
         if mode == "wrong_entry":
-            docs[-1]["transaction_ids"] = ["GJ-2026-0000099"]
+            docs[-1]["transaction_ids"] = ["GJ-2096-0000099"]
         return decision.model_copy(update={"proving_or_clearing_document_ids": citations}), docs, model, cached
 
     monkeypatch.setattr(final_run.FinalLeadInvestigator, "evaluate", evaluate)
@@ -1236,14 +1236,14 @@ def test_final_accusation_requires_linked_cited_actor(
 def test_final_merge_rechecks_proof_after_payload_limits(tmp_path: Path, monkeypatch, limit: str) -> None:
     """Every merged lead must retain its actor document and linked entry after truncation."""
     cfg, fake, approvals = _submit_fixture(tmp_path, monkeypatch)
-    entries = [f"GJ-2026-{i:07d}" for i in range(1, (100 if limit == "entries" else 20) + 1)]
+    entries = [f"GJ-2096-{i:07d}" for i in range(1, (100 if limit == "entries" else 20) + 1)]
     first = _outcome("first", "accuse_candidate", "Elena R. Vance", "500010", entries)
     if limit != "documents":
         first["cited_document_ids"] = first["cited_document_ids"][:1]
         first["actor_proof"] = first["actor_proof"][:1]
     if limit != "entries":
         first["entries_pulled"] = first["entries_pulled"][:1]
-    entry = "GJ-2026-0000101"
+    entry = "GJ-2096-0000101"
     second = _outcome("second", "accuse_candidate", "Elena R. Vance", "500010", [entry])
     _seed_investigation_state(cfg.state_dir, [first, second])
     result = run_shortlist_stage(cfg, verbose=False)
@@ -1267,7 +1267,7 @@ def test_final_partial_packet_keeps_evidence_gaps(
     monkeypatch.setenv("ALLOW_MAIN_CASE_PBC", "true")
     raw_dir = tmp_path / "raw_data"
     _, bundles = _build_fixture_dataset(raw_dir, "final")
-    first, related = "GJ-2026-0000001", "GJ-2026-0000002"
+    first, related = "GJ-2096-0000001", "GJ-2096-0000002"
     bundles[first] = [("receipt.csv", "text/csv", "Description,Amount\nRoutine receipt,100")]
     notices = [
         {"reference": "bank notice", "status": "partial", "reason": "Signature page missing"},
@@ -1387,9 +1387,9 @@ def test_lost_submit_and_withdraw_reconcile_exact_ids(tmp_path, monkeypatch):
 def test_later_stronger_proof_survives_approval_and_restart(tmp_path, monkeypatch):
     """The highest-ranked lead owns the reasoning, quote, entry and citation before trimming."""
     cfg, fake, approvals = _submit_fixture(tmp_path, monkeypatch)
-    entries = [f"GJ-2026-{i:07d}" for i in range(1, 21)]
+    entries = [f"GJ-2096-{i:07d}" for i in range(1, 21)]
     weak = _outcome("first", "accuse_candidate", "Elena R. Vance", "500010", entries)
-    strong = _outcome("second", "accuse_candidate", "Elena R. Vance", "500010", ["GJ-2026-0000021"])
+    strong = _outcome("second", "accuse_candidate", "Elena R. Vance", "500010", ["GJ-2096-0000021"])
     did = strong["cited_document_ids"][0]
     strong["exact_quotes"] = [dict(document_id=did, filename="history", quote="approved by Elena")]
     _seed_investigation_state(cfg.state_dir, [weak, strong])
@@ -1504,9 +1504,9 @@ def test_entries_file_order_logging_and_entries_only(tmp_path: Path, monkeypatch
     entries_path.write_text(
         "# Wave 1 explicit list\n"
         "\n"
-        "GJ-2026-0000003  # third entry first\n"
-        "GJ-2026-0000001  # first entry second\n"
-        "GJ-2026-0000003  # duplicate in file should be deduped\n",
+        "GJ-2096-0000003  # third entry first\n"
+        "GJ-2096-0000001  # first entry second\n"
+        "GJ-2096-0000003  # duplicate in file should be deduped\n",
         encoding="utf-8",
     )
 
@@ -1522,25 +1522,25 @@ def test_entries_file_order_logging_and_entries_only(tmp_path: Path, monkeypatch
         injected_client=fake,
         verbose=False,
     )
-    assert fake.pbc_calls == [["GJ-2026-0000003"], ["GJ-2026-0000001"]]
+    assert fake.pbc_calls == [["GJ-2096-0000003"], ["GJ-2096-0000001"]]
     assert fake.units_charged == 2
     assert state["units_spent_total"] == 2
     assert state["entries_only"] is True
-    assert set(state["outcomes_by_lead"]) == {"entry-GJ-2026-0000003", "entry-GJ-2026-0000001"}
+    assert set(state["outcomes_by_lead"]) == {"entry-GJ-2096-0000003", "entry-GJ-2096-0000001"}
 
     pull_lines = [
         json.loads(line)
         for line in (cfg.state_dir / "pull_log.jsonl").read_text(encoding="utf-8").splitlines()
         if line.strip()
     ]
-    assert [row["entry_number"] for row in pull_lines] == ["GJ-2026-0000003", "GJ-2026-0000001"]
+    assert [row["entry_number"] for row in pull_lines] == ["GJ-2096-0000003", "GJ-2096-0000001"]
     assert [row["note"] for row in pull_lines] == ["third entry first", "first entry second"]
     assert [row["status"] for row in pull_lines] == ["paid", "paid"]
 
     # 2. Even when plan.json exists with extra leads, `--entries-only` refuses to add planner picks
     _seed_scan_and_plan(
         cfg.state_dir,
-        ["GJ-2026-0000001", "GJ-2026-0000002", "GJ-2026-0000003", "GJ-2026-0000004"],
+        ["GJ-2096-0000001", "GJ-2096-0000002", "GJ-2096-0000003", "GJ-2096-0000004"],
     )
     run_investigate_stage(
         cfg,
@@ -1552,7 +1552,7 @@ def test_entries_file_order_logging_and_entries_only(tmp_path: Path, monkeypatch
         injected_client=fake,
         verbose=False,
     )
-    assert fake.pbc_calls == [["GJ-2026-0000003"], ["GJ-2026-0000001"]]
+    assert fake.pbc_calls == [["GJ-2096-0000003"], ["GJ-2096-0000001"]]
     assert fake.units_charged == 2
 
     # 3. Without `--entries-only`, planner leads are appended after explicit entries without re-pulling paid ones
@@ -1568,10 +1568,10 @@ def test_entries_file_order_logging_and_entries_only(tmp_path: Path, monkeypatch
         verbose=False,
     )
     assert fake.pbc_calls == [
-        ["GJ-2026-0000003"],
-        ["GJ-2026-0000001"],
-        ["GJ-2026-0000002"],
-        ["GJ-2026-0000004"],
+        ["GJ-2096-0000003"],
+        ["GJ-2096-0000001"],
+        ["GJ-2096-0000002"],
+        ["GJ-2096-0000004"],
     ]
     assert state_plus["units_spent_total"] == 4
 
@@ -1583,7 +1583,7 @@ def test_investigate_skips_too_broad_and_keeps_pulling(tmp_path, monkeypatch, mo
     raw_dir = tmp_path / "raw_data"
     _, bundles = _build_fixture_dataset(raw_dir, "final")
     cfg = load_final_config(dataset="final", raw_data_dir=raw_dir)
-    rejected, next_entry = "GJ-2026-0000001", "GJ-2026-0000003"
+    rejected, next_entry = "GJ-2096-0000001", "GJ-2096-0000003"
     notice = {"reference": rejected, "status": "unavailable", "reason": "too_broad"}
 
     class RejectingClient(FakeCorteaClient):
@@ -1649,27 +1649,27 @@ def test_entries_file_dedupes_already_paid_pulls_in_state(
     cfg.state_dir.mkdir(parents=True, exist_ok=True)
 
     # Seed state with:
-    # - GJ-2026-0000001 already evaluated under a prior planner lead
-    # - GJ-2026-0000002 recorded in requested_entries (even without cache file on disk)
+    # - GJ-2096-0000001 already evaluated under a prior planner lead
+    # - GJ-2096-0000002 recorded in requested_entries (even without cache file on disk)
     _atomic_write_json(
         cfg.state_dir / "investigation_state.json",
         {
             "stage": "investigate",
             "dataset": "final",
             "units_spent_total": 2,
-            "requested_entries": ["GJ-2026-0000001", "GJ-2026-0000002"],
+            "requested_entries": ["GJ-2096-0000001", "GJ-2096-0000002"],
             "outcomes_by_lead": {
                 "lead-001": _outcome(
-                    "lead-001", "accuse_candidate", "Elena R. Vance", "500010", ["GJ-2026-0000001"]
+                    "lead-001", "accuse_candidate", "Elena R. Vance", "500010", ["GJ-2096-0000001"]
                 )
             },
         },
     )
     entries_path = tmp_path / "wave_dedupe.txt"
     entries_path.write_text(
-        "GJ-2026-0000001 # already evaluated\n"
-        "GJ-2026-0000002 # already in requested_entries\n"
-        "GJ-2026-0000004 # genuinely new\n",
+        "GJ-2096-0000001 # already evaluated\n"
+        "GJ-2096-0000002 # already in requested_entries\n"
+        "GJ-2096-0000004 # genuinely new\n",
         encoding="utf-8",
     )
 
@@ -1686,7 +1686,7 @@ def test_entries_file_dedupes_already_paid_pulls_in_state(
         injected_client=fake,
         verbose=False,
     )
-    assert fake.pbc_calls == [["GJ-2026-0000004"]]
+    assert fake.pbc_calls == [["GJ-2096-0000004"]]
     assert fake.units_charged == 3
     assert state["units_spent_total"] == 3
     assert [e["status"] for e in state["pull_log"]] == [
@@ -1705,10 +1705,10 @@ def test_entries_file_respects_unit_ceiling_and_cli_dry_run(
     _, bundles = _build_fixture_dataset(raw_dir, "final")
     entries_path = tmp_path / "wave_cap.txt"
     entries_path.write_text(
-        "GJ-2026-0000004 # first\n"
-        "GJ-2026-0000002 # second\n"
-        "GJ-2026-0000001 # third (over ceiling)\n"
-        "GJ-2026-0000003 # fourth (over ceiling)\n",
+        "GJ-2096-0000004 # first\n"
+        "GJ-2096-0000002 # second\n"
+        "GJ-2096-0000001 # third (over ceiling)\n"
+        "GJ-2096-0000003 # fourth (over ceiling)\n",
         encoding="utf-8",
     )
 
@@ -1739,7 +1739,7 @@ def test_entries_file_respects_unit_ceiling_and_cli_dry_run(
         injected_client=fake,
         verbose=False,
     )
-    assert fake.pbc_calls == [["GJ-2026-0000004"], ["GJ-2026-0000002"]]
+    assert fake.pbc_calls == [["GJ-2096-0000004"], ["GJ-2096-0000002"]]
     assert fake.units_charged == 2
     assert state["units_spent_total"] == 2
     assert state["stop_reason"] in {"budget_reached", "unit_ceiling_reached"}
@@ -1773,13 +1773,13 @@ def test_entries_file_refuses_unknown_entry_before_spending(
     cfg = load_final_config(dataset="final", raw_data_dir=raw_dir)
     entries_path = tmp_path / "wave_bad.txt"
     entries_path.write_text(
-        "GJ-2026-0000001 # valid entry\n"
-        "GJ-2026-9999999 # typo not in ledger\n",
+        "GJ-2096-0000001 # valid entry\n"
+        "GJ-2096-9999999 # typo not in ledger\n",
         encoding="utf-8",
     )
     fake = FakeCorteaClient(raw_dir / "pbc_cache" / "final", bundles)
 
-    with pytest.raises(FinalSafetyError, match="GJ-2026-9999999"):
+    with pytest.raises(FinalSafetyError, match="GJ-2096-9999999"):
         run_investigate_stage(
             cfg,
             budget=5,
@@ -1824,9 +1824,9 @@ def test_entries_file_resume_after_crash_does_not_repay(
     cfg = load_final_config(dataset="final", raw_data_dir=raw_dir)
     entries_path = tmp_path / "wave_crash.txt"
     entries_path.write_text(
-        "GJ-2026-0000003 # first\n"
-        "GJ-2026-0000001 # crashes during evaluation after paid pull\n"
-        "GJ-2026-0000004 # third\n",
+        "GJ-2096-0000003 # first\n"
+        "GJ-2096-0000001 # crashes during evaluation after paid pull\n"
+        "GJ-2096-0000004 # third\n",
         encoding="utf-8",
     )
     fake = FakeCorteaClient(raw_dir / "pbc_cache" / "final", bundles)
@@ -1835,7 +1835,7 @@ def test_entries_file_resume_after_crash_does_not_repay(
     crashed = {"done": False}
 
     def crash_on_second_entry(self, **kwargs):
-        if kwargs.get("entries_pulled") == ["GJ-2026-0000001"] and not crashed["done"]:
+        if kwargs.get("entries_pulled") == ["GJ-2096-0000001"] and not crashed["done"]:
             crashed["done"] = True
             raise RuntimeError("Simulated crash after paid pull before evaluation finished")
         return original_eval(self, **kwargs)
@@ -1855,11 +1855,11 @@ def test_entries_file_resume_after_crash_does_not_repay(
 
     # Entries #1 and #2 were paid and checkpointed before the crash
     saved = json.loads((cfg.state_dir / "investigation_state.json").read_text(encoding="utf-8"))
-    assert set(saved["requested_entries"]) == {"GJ-2026-0000003", "GJ-2026-0000001"}
+    assert set(saved["requested_entries"]) == {"GJ-2096-0000003", "GJ-2096-0000001"}
     assert saved["units_spent_total"] == 2
-    assert "entry-GJ-2026-0000003" in saved["outcomes_by_lead"]
-    assert "entry-GJ-2026-0000001" not in saved["outcomes_by_lead"]
-    assert fake.pbc_calls == [["GJ-2026-0000003"], ["GJ-2026-0000001"]]
+    assert "entry-GJ-2096-0000003" in saved["outcomes_by_lead"]
+    assert "entry-GJ-2096-0000001" not in saved["outcomes_by_lead"]
+    assert fake.pbc_calls == [["GJ-2096-0000003"], ["GJ-2096-0000001"]]
 
     # Re-run exact same command after recovery: #1 skipped, #2 evaluated from cache (0 units), #3 pulled
     monkeypatch.setattr(final_run.FinalLeadInvestigator, "evaluate", original_eval)
@@ -1873,11 +1873,11 @@ def test_entries_file_resume_after_crash_does_not_repay(
         injected_client=fake,
         verbose=False,
     )
-    assert fake.pbc_calls == [["GJ-2026-0000003"], ["GJ-2026-0000001"], ["GJ-2026-0000004"]]
+    assert fake.pbc_calls == [["GJ-2096-0000003"], ["GJ-2096-0000001"], ["GJ-2096-0000004"]]
     assert fake.units_charged == 3
     assert resumed["units_spent_total"] == 3
     assert set(resumed["outcomes_by_lead"]) == {
-        "entry-GJ-2026-0000003",
-        "entry-GJ-2026-0000001",
-        "entry-GJ-2026-0000004",
+        "entry-GJ-2096-0000003",
+        "entry-GJ-2096-0000001",
+        "entry-GJ-2096-0000004",
     }

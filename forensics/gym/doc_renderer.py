@@ -167,7 +167,7 @@ def _doc_record(dataset: str, entry_number: str, filename: str, content_type: st
 
 
 def _entry_num_tail(entry_number: str) -> str:
-    """Extract numeric suffix from `GJ-2025-0033450` -> `33450`."""
+    """Extract numeric suffix from `GJ-2095-0033450` -> `33450`."""
     tail = entry_number.rsplit("-", 1)[-1]
     return str(int(tail)) if tail.isdigit() else tail
 

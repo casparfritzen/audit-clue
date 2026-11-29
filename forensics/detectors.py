@@ -1546,7 +1546,7 @@ def _detect_wires_delegations_and_sod(ctx: _AuditContext, cur: Any) -> tuple[lis
             MIN("Approver ID") AS app_id
         FROM ledger
         WHERE ("Document number" ILIKE 'WIRE-%' OR Memo ILIKE 'Wire payment%')
-           OR (journal_is(Source, 'bank') AND regexp_matches(Memo, '(?i)^(?:guarantee|bank transfer|manual remittance)\\b'))
+           OR (journal_is(Source, 'bank') AND regexp_matches(Memo, '(?i)^(?:guarantee|bank transfer|manual remittance)\b'))
         GROUP BY 1, 2, 3
         HAVING max(account_is(Account, 'cash') AND COALESCE(Credit, 0) > 0)
             OR max(journal_is(Source, 'general'))

@@ -82,6 +82,12 @@ def reset() -> None:
         _BUNDLES.clear()
 
 
+def forget(dataset: str) -> None:
+    """Drop one dataset's in-memory bundle (uploaded cases call this after new files arrive)."""
+    with _LOCK:
+        _BUNDLES.pop(dataset, None)
+
+
 def leads_file(dataset: str) -> Path:
     """Scanner output file written by `run_zero_pbc_scan`."""
     return config.RAW_DATA_DIR / f"{dataset}_leads.json"

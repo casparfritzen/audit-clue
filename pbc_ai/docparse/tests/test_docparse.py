@@ -135,7 +135,7 @@ def test_csv_parsers_column_order_and_unparsed_fragments() -> None:
         "Period,Prior year booked,Target,Booked,Payout,Paid in,Credited after the period,Clawback due,Clawback period\n"
         "2024-Q4,100000.00,120000.00,130000.00,5000.00,2025-01,2500.00,0.00,None recorded\n\n"
         "Invoices credited after the period\nPeriod,Invoice,Net amount,Credit note journal,Credited on\n"
-        "2024-Q4,INV-9001,2500.00,GJ-2025-0000200,2025-01-11\n"
+        "2024-Q4,INV-9001,2500.00,GJ-2095-0000200,2025-01-11\n"
     )
     inc = parse_document(_doc("incentive_statement-p-00810.csv", inc_csv, mime_type="text/csv"))
     assert inc.parse_status == "full"

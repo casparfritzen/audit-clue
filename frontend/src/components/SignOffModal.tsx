@@ -18,7 +18,7 @@ import {
   start2fa,
   startHostedBatch2fa,
 } from "../api/client";
-import { DATASET_LABELS, HOSTED_WORKBENCH, MOCK_ENABLED, OTP_LENGTH } from "../config";
+import { datasetLabel, HOSTED_WORKBENCH, MOCK_ENABLED, OTP_LENGTH } from "../config";
 import { failed, idle, loading, ready, type Loadable } from "../state/loadable";
 import type { TrayDraft } from "../state/useTray";
 import type {
@@ -246,7 +246,7 @@ export function SignOffModal({
         <header className="shrink-0 px-6 pt-[22px]">
           <div className="flex items-center">
             <span className="text-[13px] whitespace-nowrap text-ink-muted">
-              Sign-off · {DATASET_LABELS[dataset]} · step {stepNum} of 3
+              Sign-off · {datasetLabel(dataset)} · step {stepNum} of 3
             </span>
             <button
               type="button"

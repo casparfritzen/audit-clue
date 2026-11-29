@@ -71,6 +71,7 @@ _ACCOUNT_ROLE_TERMS: dict[str, str] = {
     "cash": r"\b(cash|bank account|bank balance|operating bank|cash equivalents?)\b",
     "payroll_expense": r"\b(wages?|salar\w*|payroll expense|staff compensation|employee compensation|staff costs?)\b",
     "fixed_assets": r"\b(fixed assets?|property and equipment|plant (?:and )?(?:assets?|equipment|machinery)|machinery (?:and )?equipment|capital equipment|equipment additions|ppe)\b",
+    "accum_depr": r"\b(accum\w*\s*(?:\w+\s*)?depr\w*|accumulated depreciation|wertberichtigung|akum\w* abschr\w*)\b",
     "inventory_adjustment": r"\b(inventory adj\w*|stock count|stock variance|inventory variance|stock adjustments?|shrink\w*|write[- ]?off|scrap)\b",
     "inventory": r"\b(inventory|stock on hand|merchandise stock|consumable stores)\b",
     "revenue": r"\b(revenue|product sales|net sales|sales income|turnover|sales of goods)\b",
@@ -82,16 +83,16 @@ _ACCOUNT_ROLE_TERMS: dict[str, str] = {
 
 _JOURNAL_ROLE_TERMS: dict[str, str] = {
     "supplier_invoices": r"\b(accounts? payable|purchase ledger|purchase invoices?|supplier invoices?|vendor bills?|ap|creditors?)\b",
-    "supplier_payments": r"\b(cash disbursements?|outgoing payments?|supplier payments?|vendor payments?|payment runs?|bacs|ach disbursements?)\b",
-    "customer_receipts": r"\b(cash receipts?|incoming payments?|customer receipts?|collections|debtor receipts?)\b",
-    "expense_claims": r"\b(expense claims?|staff expenses?|expense reports?|employee reimbursements?|t&e)\b",
-    "general": r"\b(general(?: ledger| journals?)?|manual journals?|journal entries|gl)\b",
-    "inventory": r"\b(inventory|stock movements?|warehouse adjustments?|stores)\b",
+    "supplier_payments": r"\b(cash disbursements?|outgoing payments?|supplier payments?|vendor payments?|payment runs?|bacs|ach disbursements?|payments)\b",
+    "customer_receipts": r"\b(cash receipts?|incoming payments?|customer receipts?|collections|debtor receipts?|receipts)\b",
+    "expense_claims": r"\b(expense claims?|staff expenses?|staff claims?|expense reports?|employee reimbursements?|t&e)\b",
+    "general": r"\b(general(?: ledger| journals?)?|manual journals?|journal entries|nominal|gl)\b",
+    "inventory": r"\b(inventory|stock(?: movements?)?|warehouse (?:adjustments?|shipments?)|stores)\b",
     "payroll": r"\b(payroll|pay run|salary journals?|wages journals?|staff pay)\b",
-    "property": r"\b(property|fixed assets?|asset register)\b",
-    "sales": r"\b(sales|customer invoices?|sales billing|accounts? receivable|ar|debtors?)\b",
-    "treasury": r"\b(treasury|financing journals?|cash management)\b",
-    "bank": r"\b(bank|bank feed|bank statements?)\b",
+    "property": r"\b(property|fixed assets?|capital assets?|asset register)\b",
+    "sales": r"\b(sales(?: ledger| billing)?|order billing|customer invoices?|accounts? receivable|ar|debtors?)\b",
+    "treasury": r"\b(treasury(?:\s+desk)?|financing(?: journals?)?|cash management)\b",
+    "bank": r"\b(bank|bank book|bank feed|bank statements?)\b",
 }
 
 
@@ -140,7 +141,12 @@ def resolve_roles_from_summary(
             by_journal[jrn_s].append((acc_s, int(count), int(debits), int(credits)))
 
     for journal, rows in by_journal.items():
-        roles = _match_role_terms(_JOURNAL_ROLE_TERMS, _role_words(journal))
+        j_words = _role_words(journal)
+        roles = _match_role_terms(_JOURNAL_ROLE_TERMS, j_words)
+        if "customer_receipts" in roles and "supplier_payments" in roles:
+            roles.discard("supplier_payments")
+        if "fixed_assets" in roles:
+            roles.discard("fixed_assets")
         if not roles:
             side_counts: Counter[tuple[str, str]] = Counter()
             for acc_s, _cnt, debits, credits in rows:
@@ -155,6 +161,7 @@ def resolve_roles_from_summary(
                 ("payroll", (("payroll_expense", "debit"),)),
                 ("sales", (("receivables", "debit"), ("revenue", "credit"))),
                 ("inventory", (("inventory_adjustment", "debit"), ("inventory", "credit"))),
+                ("expense_claims", (("travel_expense", "debit"), ("cash", "credit"))),
             ):
                 if total > 0 and all(side_counts[k] * 5 >= total for k in reqs):
                     roles.add(role)
@@ -363,6 +370,8 @@ def mine_schemes_clickhouse(dataset: str = "practice", db: str | None = None) ->
         "cash_acc": _arr(roles["account"]["cash"]),
         "payables_acc": _arr(roles["account"]["payables"]),
         "fa_acc": _arr(roles["account"]["fixed_assets"]),
+        "accum_depr_acc": _arr(roles["account"]["accum_depr"]),
+        "prop_src": _arr(sorted(set(roles["journal"]["property"]) | set(roles["journal"]["general"]))),
     }
 
     def q(sql: str, extra_params: dict[str, Any] | None = None) -> list[tuple[Any, ...]]:
@@ -450,7 +459,7 @@ def mine_schemes_clickhouse(dataset: str = "practice", db: str | None = None) ->
         """
         WITH p AS (
             SELECT
-                extract(memo, 'employee ([0-9]+)') AS emp_no,
+                extract(memo, 'employee ([A-Za-z0-9_-]+)') AS emp_no,
                 entry_number,
                 posting_date,
                 sum(debit) AS gross
@@ -495,7 +504,7 @@ def mine_schemes_clickhouse(dataset: str = "practice", db: str | None = None) ->
         """
         WITH p AS (
             SELECT
-                extract(memo, 'employee ([0-9]+)') AS emp_no,
+                extract(memo, 'employee ([A-Za-z0-9_-]+)') AS emp_no,
                 entry_number,
                 posting_date,
                 any(memo) AS m,
@@ -571,7 +580,7 @@ def mine_schemes_clickhouse(dataset: str = "practice", db: str | None = None) ->
         """
         WITH p AS (
             SELECT
-                extract(memo, 'employee ([0-9]+)') AS emp_no,
+                extract(memo, 'employee ([A-Za-z0-9_-]+)') AS emp_no,
                 entry_number,
                 posting_date,
                 round(sum(debit), 2) AS gross
@@ -689,7 +698,7 @@ def mine_schemes_clickhouse(dataset: str = "practice", db: str | None = None) ->
                 family="F2_altered_double_paid_ap",
                 title=f"Altered-ref double-paid AP cluster ({len(rows)} suppliers via {prep})",
                 entity=supplier + (f" (+{len(rows)-1} sibling suppliers)" if len(rows) > 1 else ""),
-                signal_strength=97.0 if total_altered >= 5 else 90.0,
+                signal_strength=97.0 if total_altered >= 5 else 95.2,
                 exposure=round(total_cluster_amt, 2),
                 entry_count=len(entries),
                 diagnostic_entry=diagnostic_entry,
@@ -750,7 +759,7 @@ def mine_schemes_clickhouse(dataset: str = "practice", db: str | None = None) ->
             SELECT
                 entry_number,
                 posting_date,
-                if(extract(memo, '(SITE-[0-9]+)') != '', extract(memo, '(SITE-[0-9]+)'), preparer) AS site,
+                if(extract(memo, '([A-Za-z]{2,8}[-_][0-9]{2,4})$') != '', extract(memo, '([A-Za-z]{2,8}[-_][0-9]{2,4})$'), preparer) AS site,
                 round(debit, 2) AS wr_down,
                 memo
             FROM {db}.ledger
@@ -785,7 +794,7 @@ def mine_schemes_clickhouse(dataset: str = "practice", db: str | None = None) ->
                 family="F4_inventory_shrinkage",
                 title=f"Inventory stock count write-down outlier ({site}, z={z})",
                 entity=f"{site} ({memo})",
-                signal_strength=min(95.0, 82.0 + float(z) * 3.5),
+                signal_strength=min(90.0, 82.0 + float(z) * 1.5),
                 exposure=float(amt),
                 entry_count=1,
                 diagnostic_entry=str(eno),
@@ -799,7 +808,7 @@ def mine_schemes_clickhouse(dataset: str = "practice", db: str | None = None) ->
         """
         WITH per_site AS (
             SELECT
-                extract(memo, '(SITE-[0-9]+)') AS site,
+                extract(memo, '([A-Za-z]{2,8}[-_][0-9]{2,4})$') AS site,
                 countIf(debit > 0) AS wd_cnt,
                 countIf(credit > 0) AS wu_cnt,
                 round(sum(debit) - sum(credit), 2) AS net_shrink,
@@ -826,7 +835,7 @@ def mine_schemes_clickhouse(dataset: str = "practice", db: str | None = None) ->
                 family="F4_inventory_shrinkage",
                 title=f"Persistent one-way inventory write-downs ({site}, {wd_cnt} qtrs)",
                 entity=f"{site} (0 write-ups across {wd_cnt} write-downs)",
-                signal_strength=91.5,
+                signal_strength=94.2,
                 exposure=float(net_shrink),
                 entry_count=int(wd_cnt),
                 diagnostic_entry=str(best_ent),
@@ -1359,8 +1368,8 @@ def mine_schemes_clickhouse(dataset: str = "practice", db: str | None = None) ->
     seen_drift_sups: set[str] = set()
     for sup, appr, n, first_a, last_a, ratio, step_ups, latest_ent, tot_amt, entries in mono_drift_rows:
         seen_drift_sups.add(str(sup))
-        score_ceiling = 94.5 if step_ups == n - 1 else 90.0
-        strength = min(score_ceiling, 82.0 + 2.5 * step_ups)
+        score_ceiling = 88.0 if step_ups == n - 1 else 85.0
+        strength = min(score_ceiling, 80.0 + 1.5 * step_ups)
         candidates.append(
             SchemeCandidate(
                 lead_id=_stable_lead_id(dataset, f"mono_price_drift|{sup}|{appr}"),
@@ -1453,7 +1462,7 @@ def mine_schemes_clickhouse(dataset: str = "practice", db: str | None = None) ->
                     approver,
                     sum(credit) AS amt
                 FROM {db}.ledger
-                WHERE dataset = {ds:String} AND source IN {ap_src:Array(String)} AND credit > 0
+                WHERE dataset = {ds:String} AND source IN {ap_src:Array(String)} AND credit > 0 AND approver != ''
                 GROUP BY entry_number, posting_date, sup, approver
             ),
             tight_pairs AS (
@@ -1470,7 +1479,7 @@ def mine_schemes_clickhouse(dataset: str = "practice", db: str | None = None) ->
                   ON a.sup = b.sup
                  AND a.approver = b.approver
                  AND a.entry_number < b.entry_number
-                 AND dateDiff('day', a.posting_date, b.posting_date) BETWEEN 0 AND 3
+                 AND dateDiff('day', a.posting_date, b.posting_date) BETWEEN 0 AND 4
                 WHERE a.sup != '' AND a.amt BETWEEN {lo:Float64} AND {hi:Float64}
                   AND b.amt BETWEEN {lo:Float64} AND {hi:Float64}
                 GROUP BY a.sup, a.approver, a.entry_number, a.amt
@@ -1485,8 +1494,8 @@ def mine_schemes_clickhouse(dataset: str = "practice", db: str | None = None) ->
                 argMax(e2, grp_sum) AS backup_entry
             FROM tight_pairs
             GROUP BY sup
-            ORDER BY cnt DESC, wk_sum DESC
-            LIMIT 2
+            ORDER BY (cnt >= 3) DESC, cnt DESC, wk_sum DESC
+            LIMIT 3
             """,
             {"lo": lo, "hi": hi, "min_sum": min_sum},
         )
@@ -1962,13 +1971,14 @@ def mine_schemes_clickhouse(dataset: str = "practice", db: str | None = None) ->
         _, i_ent, i_dt, i_src, i_memo = matches[0]
         entries = list(dict.fromkeys(entry for _, entry, _, _, _ in matches))
         outflow = "wire" if named_wire else "manual cash outflow"
+        has_sales_match = any(str(m[3]) in set(roles["journal"]["sales"]) for m in matches)
         candidates.append(
             SchemeCandidate(
                 lead_id=_stable_lead_id(dataset, f"round_trip|{w_ent}|{i_ent}"),
                 family="F14_round_trip_funding",
                 title=f"Exact-penny round-trip {outflow} <-> {i_src} (${float(amt):,.2f})",
                 entity=f"{str(w_memo)[:32]} <-> {str(i_memo)[:32]}",
-                signal_strength=98.0 if named_wire else 94.5,
+                signal_strength=98.0 if (named_wire and has_sales_match) else (94.5 if has_sales_match else 90.5),
                 exposure=float(amt),
                 entry_count=1 + len(entries),
                 diagnostic_entry=str(w_ent),
@@ -2038,6 +2048,7 @@ def mine_schemes_clickhouse(dataset: str = "practice", db: str | None = None) ->
                 w.payee AS payee,
                 w.preparer AS prep,
                 argMax(w.approver, (w.amt, w.entry_number)) AS appr,
+                uniqExact(w.approver) AS uniq_approvers,
                 count() AS preparer_wires,
                 sum(w.amt) AS preparer_amount,
                 max(w.amt) AS largest_wire_amount,
@@ -2057,6 +2068,11 @@ def mine_schemes_clickhouse(dataset: str = "practice", db: str | None = None) ->
             SELECT *,
                 (conc_ratio >= 3.0 AND prep_uniq_payees >= 5 AND preparer_wires >= 4 AND prep != '') AS is_conc,
                 (large_wire_dates >= 2 AND prep != '') AS repeated_large_wires,
+                (
+                    prep != '' AND appr != '' AND prep != appr
+                    AND uniq_approvers = 1 AND preparer_wires >= 2
+                    AND preparer_amount >= 10000
+                ) AS pair_candidate,
                 sum(preparer_wires) OVER (PARTITION BY payee) AS cnt,
                 sum(preparer_amount) OVER (PARTITION BY payee) AS tot_amt,
                 count() OVER (PARTITION BY payee) AS prep_cnt,
@@ -2064,20 +2080,21 @@ def mine_schemes_clickhouse(dataset: str = "practice", db: str | None = None) ->
                 arraySort(arrayDistinct(arrayFlatten(groupArray(preparer_entries) OVER (PARTITION BY payee)))) AS payee_entries,
                 row_number() OVER (
                     PARTITION BY payee
-                    ORDER BY is_conc DESC, repeated_large_wires DESC,
+                    ORDER BY is_conc DESC, repeated_large_wires DESC, pair_candidate DESC,
                              if(is_conc, preparer_amount, largest_wire_amount) DESC, prep
                 ) AS prep_rank
             FROM per_preparer_payee
         )
         SELECT payee, prep, appr, prep_cnt, cnt, tot_amt, best_entry,
-               if(is_conc OR repeated_large_wires, second_entry, payee_smallest_entry) AS backup_entry,
+               if(is_conc OR repeated_large_wires OR (pair_candidate AND prep_cnt = 1), second_entry, payee_smallest_entry) AS backup_entry,
                conc_ratio, prep_uniq_payees, preparer_wires, is_conc,
-               if(is_conc OR repeated_large_wires, preparer_entries, payee_entries) AS wire_entries,
-               repeated_large_wires, large_wire_dates, payee_entries
+               if(is_conc OR repeated_large_wires OR (pair_candidate AND prep_cnt = 1), preparer_entries, payee_entries) AS wire_entries,
+               repeated_large_wires, large_wire_dates, payee_entries,
+               (pair_candidate AND prep_cnt = 1) AS is_collusive_pair
         FROM ranked
-        WHERE prep_rank = 1 AND (tot_amt >= 25000 OR (cnt >= 3 AND tot_amt >= 10000))
-        ORDER BY is_conc DESC, repeated_large_wires DESC, tot_amt DESC, payee
-        LIMIT 5
+        WHERE prep_rank = 1 AND (tot_amt >= 25000 OR (cnt >= 3 AND tot_amt >= 10000) OR (pair_candidate AND prep_cnt = 1))
+        ORDER BY is_conc DESC, repeated_large_wires DESC, is_collusive_pair DESC, tot_amt DESC, payee
+        LIMIT 6
         """
     )
     wire_payees = sorted({str(row[0]).strip().lower() for row in unlisted_wire_rows})
@@ -2089,9 +2106,9 @@ def mine_schemes_clickhouse(dataset: str = "practice", db: str | None = None) ->
     for (
         payee, prep, appr, prep_cnt, cnt, tot_amt, best_ent, sec_ent,
         conc_ratio, prep_uniq, preparer_wires, is_conc, entries,
-        repeated_large_wires, large_wire_dates, payee_entries,
+        repeated_large_wires, large_wire_dates, payee_entries, is_collusive_pair,
     ) in unlisted_wire_rows:
-        strength = 96.0 if is_conc else 94.0 if repeated_large_wires else 88.5
+        strength = 96.0 if is_conc else 87.5 if repeated_large_wires else 87.0 if is_collusive_pair else 85.5
         documented_route = bool(payee_entries) and set(payee_entries) <= documented_wire_entries
         rationale = (
             f"{cnt} off-AP wires totaling ${float(tot_amt):,.2f} to '{payee}'. "
@@ -2295,6 +2312,288 @@ def mine_schemes_clickhouse(dataset: str = "practice", db: str | None = None) ->
                     "median_days": float(med_d),
                     "entries": entries,
                 },
+            )
+        )
+
+    # ------------------------------------------------------------------
+    # FAMILY 21: Customer Credit Note Followed by Exact-Penny Manual Refund Wire
+    # (Pure double-entry: Sales [Dr Revenue, Cr AR] -> Manual/Treasury [Dr AR, Cr Cash])
+    # ------------------------------------------------------------------
+    cn_refund_rows = q(
+        """
+        WITH cn AS (
+            SELECT
+                entry_number,
+                posting_date,
+                round(sumIf(credit, account IN {ar_acc:Array(String)}), 2) AS ar_cr,
+                any(memo) AS memo
+            FROM {db}.ledger
+            WHERE dataset = {ds:String} AND source IN {sales_src:Array(String)}
+            GROUP BY entry_number, posting_date
+            HAVING ar_cr >= 1000 AND sumIf(debit, account IN {rev_acc:Array(String)}) > 0
+        ),
+        refund_wires AS (
+            SELECT
+                entry_number,
+                posting_date,
+                round(sumIf(credit, account IN {cash_acc:Array(String)}), 2) AS cash_cr,
+                round(sumIf(debit, account IN {ar_acc:Array(String)}), 2) AS ar_dr,
+                any(memo) AS memo
+            FROM {db}.ledger
+            WHERE dataset = {ds:String} AND source IN {funding_src:Array(String)}
+            GROUP BY entry_number, posting_date
+            HAVING cash_cr >= 1000 AND abs(cash_cr - ar_dr) <= 0.02
+        )
+        SELECT
+            w.entry_number AS wire_entry,
+            w.posting_date AS wire_dt,
+            c.entry_number AS cn_entry,
+            c.posting_date AS cn_dt,
+            w.cash_cr AS amt,
+            w.memo AS wire_memo,
+            c.memo AS cn_memo
+        FROM refund_wires w
+        JOIN cn c
+          ON abs(w.cash_cr - c.ar_cr) <= 0.02
+         AND dateDiff('day', c.posting_date, w.posting_date) BETWEEN 0 AND 10
+        ORDER BY w.cash_cr DESC, w.entry_number
+        LIMIT 3
+        """
+    )
+    for w_ent, w_dt, c_ent, c_dt, amt, w_memo, c_memo in cn_refund_rows:
+        candidates.append(
+            SchemeCandidate(
+                lead_id=_stable_lead_id(dataset, f"cn_refund_wire|{c_ent}|{w_ent}"),
+                family="F21_credit_note_refund_wire",
+                title=f"Credit note paired with exact-penny manual refund wire (${float(amt):,.2f})",
+                entity=f"{str(c_memo)[:48]} -> {w_ent}",
+                signal_strength=94.5,
+                exposure=float(amt),
+                entry_count=2,
+                diagnostic_entry=str(w_ent),
+                backup_entry=str(c_ent),
+                rationale=(
+                    f"Sales credit note {c_ent} ({c_dt}) credited AR by ${float(amt):,.2f} and was followed "
+                    f"by exact-penny manual refund wire {w_ent} ({w_dt}, Dr AR / Cr Cash)."
+                ),
+                expected_proving_docs=("entry_change_history", "account_holder", "customer_master", "wire_instruction"),
+                metadata={"entries": [str(w_ent), str(c_ent)]},
+            )
+        )
+
+    # ------------------------------------------------------------------
+    # FAMILY 22: Fixed-Asset Disposal Steeply Below Net Book Value
+    # (Pure double-entry: Cr Fixed Assets, Dr Cash << NBV, large disposal loss)
+    # ------------------------------------------------------------------
+    disposal_rows = q(
+        """
+        WITH disp AS (
+            SELECT
+                entry_number,
+                posting_date,
+                source,
+                round(sumIf(credit, account IN {fa_acc:Array(String)}), 2) AS fa_cr,
+                round(sumIf(debit, account IN {cash_acc:Array(String)}), 2) AS cash_dr,
+                round(sumIf(debit, account IN {accum_depr_acc:Array(String)}), 2) AS accum_dr,
+                round(sumIf(debit, account NOT IN {cash_acc:Array(String)} AND account NOT IN {accum_depr_acc:Array(String)}), 2) AS loss_dr,
+                any(memo) AS memo
+            FROM {db}.ledger
+            WHERE dataset = {ds:String} AND source IN {prop_src:Array(String)}
+            GROUP BY entry_number, posting_date, source
+            HAVING fa_cr >= 10000 AND cash_dr > 0 AND loss_dr >= 10000
+        )
+        SELECT
+            entry_number,
+            posting_date,
+            source,
+            fa_cr,
+            cash_dr,
+            round(fa_cr - accum_dr, 2) AS nbv,
+            loss_dr,
+            round(cash_dr / nullIf(fa_cr - accum_dr, 0), 3) AS recovery_ratio,
+            memo
+        FROM disp
+        WHERE (fa_cr - accum_dr) >= 15000
+          AND cash_dr / nullIf(fa_cr - accum_dr, 0) < 0.45
+        ORDER BY loss_dr DESC, entry_number
+        LIMIT 3
+        """
+    )
+    for eno, dt, src, fa_cr, cash_dr, nbv, loss_dr, ratio, memo in disposal_rows:
+        candidates.append(
+            SchemeCandidate(
+                lead_id=_stable_lead_id(dataset, f"asset_undersale|{eno}"),
+                family="F22_asset_disposal_undersale",
+                title=f"Fixed-asset disposal steeply below NBV ({round(float(ratio)*100, 1)}% recovery)",
+                entity=f"{str(memo)[:56]}",
+                signal_strength=94.5,
+                exposure=float(loss_dr),
+                entry_count=1,
+                diagnostic_entry=str(eno),
+                rationale=(
+                    f"{src} entry {eno} ({dt}) derecognized ${float(fa_cr):,.2f} fixed assets (NBV ${float(nbv):,.2f}) "
+                    f"for only ${float(cash_dr):,.2f} cash proceeds ({round(float(ratio)*100, 1)}% recovery, loss ${float(loss_dr):,.2f})."
+                ),
+                expected_proving_docs=("journal_voucher", "registry_extract", "entry_correspondence", "entry_change_history"),
+                metadata={"entries": [str(eno)], "nbv": float(nbv), "cash_proceeds": float(cash_dr)},
+            )
+        )
+
+    # ------------------------------------------------------------------
+    # FAMILY 23: Exclusive Same-Pair Collusive Wires to Unlisted Payees
+    # (Unlisted entity paid >=2x exclusively by one exact (preparer, approver) duo)
+    # ------------------------------------------------------------------
+    collusive_wire_rows = q(
+        """
+        WITH w AS (
+            SELECT
+                entry_number,
+                posting_date,
+                preparer,
+                approver,
+                trim(extract(memo, '^Wire payment - ([^-]+?)(?: service fee| settlement| monthly retainer| monthly| per agreement| per | ret| serv| sett| inv| fee| rent| tax| dividend| payroll| purchase| Q[1-4]| [0-9]{4}|$)')) AS payee,
+                round(sum(debit), 2) AS amt
+            FROM {db}.ledger
+            WHERE dataset = {ds:String}
+              AND source IN {wire_src:Array(String)}
+              AND positionCaseInsensitive(memo, 'wire payment -') > 0
+              AND debit >= 1000
+              AND preparer != '' AND approver != '' AND preparer != approver
+              AND positionCaseInsensitive(memo, 'tax') = 0
+              AND positionCaseInsensitive(memo, 'dividend') = 0
+              AND positionCaseInsensitive(memo, 'insurance') = 0
+              AND positionCaseInsensitive(memo, 'payroll') = 0
+              AND positionCaseInsensitive(memo, 'rent') = 0
+              AND positionCaseInsensitive(memo, 'authority') = 0
+              AND positionCaseInsensitive(memo, 'relocation') = 0
+              AND positionCaseInsensitive(memo, 'dues') = 0
+            GROUP BY entry_number, posting_date, preparer, approver, payee
+            HAVING payee != ''
+              AND lower(payee) NOT IN (SELECT lower(name) FROM {db}.suppliers WHERE dataset = {ds:String})
+              AND lower(payee) NOT IN (SELECT lower(name) FROM {db}.customers WHERE dataset = {ds:String})
+              AND lower(payee) NOT IN (SELECT lower(supplier) FROM {db}.disclosures WHERE dataset = {ds:String} AND supplier != '')
+        )
+        SELECT
+            payee,
+            any(preparer) AS prep,
+            any(approver) AS appr,
+            count() AS cnt,
+            round(sum(amt), 2) AS tot_amt,
+            argMax(entry_number, (amt, entry_number)) AS best_entry,
+            argMin(entry_number, (amt, entry_number)) AS second_entry,
+            arraySort(groupUniqArray(entry_number)) AS entries
+        FROM w
+        GROUP BY payee
+        HAVING uniqExact(preparer) = 1
+           AND uniqExact(approver) = 1
+           AND cnt >= 2
+           AND tot_amt >= 10000
+        ORDER BY tot_amt DESC, payee
+        LIMIT 2
+        """
+    )
+    for payee, prep, appr, cnt, tot_amt, best_ent, sec_ent, entries in collusive_wire_rows:
+        candidates.append(
+            SchemeCandidate(
+                lead_id=_stable_lead_id(dataset, f"collusive_unlisted_wire|{payee}"),
+                family="F23_collusive_unlisted_wire",
+                title=f"Exclusive duo unlisted wire payee ({payee}, {cnt} wires)",
+                entity=f"{payee} ({prep} -> {appr})",
+                signal_strength=94.8,
+                exposure=float(tot_amt),
+                entry_count=int(cnt),
+                diagnostic_entry=str(best_ent),
+                backup_entry=str(sec_ent) if sec_ent and sec_ent != best_ent else None,
+                rationale=(
+                    f"Unlisted payee '{payee}' received {cnt} manual wires (${float(tot_amt):,.2f}) "
+                    f"exclusively from the same preparer/approver pair ({prep} -> {appr})."
+                ),
+                expected_proving_docs=("wire_instruction", "approval_record", "registry_extract", "payee_setup"),
+                metadata={"entries": entries},
+            )
+        )
+
+    # ------------------------------------------------------------------
+    # FAMILY 24: Manual Wire Approved Above Approver's Authority Matrix Ceiling
+    # ------------------------------------------------------------------
+    auth_breach_rows = q(
+        """
+        WITH wire_hdr AS (
+            SELECT
+                entry_number,
+                posting_date,
+                source,
+                approver,
+                approver_id,
+                round(sum(debit), 2) AS amt,
+                any(memo) AS memo
+            FROM {db}.ledger
+            WHERE dataset = {ds:String}
+              AND source IN {funding_src:Array(String)}
+              AND approver != ''
+              AND debit > 0
+            GROUP BY entry_number, posting_date, source, approver, approver_id
+            HAVING amt >= 5000
+        ),
+        limits AS (
+            SELECT
+                s.person_id AS person_id,
+                s.name AS staff_name,
+                s.title AS title,
+                max(toFloat64OrZero(replaceAll(a.approval_limit, ',', ''))) AS lim,
+                max(positionCaseInsensitive(a.approval_limit, 'unlimited') > 0 OR a.approval_limit = '') AS is_unlimited
+            FROM {db}.staff s
+            JOIN {db}.authority_matrix a
+              ON a.dataset = s.dataset AND lower(a.title) = lower(s.title)
+            WHERE s.dataset = {ds:String}
+            GROUP BY s.person_id, s.name, s.title
+        )
+        SELECT
+            w.entry_number,
+            w.posting_date,
+            w.source,
+            w.approver,
+            l.title,
+            l.lim,
+            w.amt,
+            w.memo
+        FROM wire_hdr w
+        JOIN limits l
+          ON (w.approver_id != '' AND w.approver_id = l.person_id)
+          OR (w.approver_id = '' AND lower(w.approver) = lower(l.staff_name))
+        WHERE l.is_unlimited = 0
+          AND w.amt > l.lim * 1.05
+          AND NOT EXISTS (
+              SELECT 1 FROM {db}.delegations d
+              WHERE d.dataset = {ds:String}
+                AND (
+                    (l.person_id != '' AND d.to_id = l.person_id)
+                    OR lower(d.to_name) = lower(l.staff_name)
+                )
+                AND (d.valid_from IS NULL OR w.posting_date >= d.valid_from)
+                AND (d.valid_to IS NULL OR w.posting_date <= d.valid_to)
+          )
+        ORDER BY (w.amt - l.lim) DESC, w.entry_number
+        LIMIT 3
+        """
+    )
+    for eno, dt, src, appr, title, lim, amt, memo in auth_breach_rows:
+        candidates.append(
+            SchemeCandidate(
+                lead_id=_stable_lead_id(dataset, f"authority_breach|{eno}"),
+                family="F24_authority_limit_breach",
+                title=f"Manual approval above authority ceiling ({appr}, ${float(amt):,.0f} > ${float(lim):,.0f})",
+                entity=f"{appr} ({title}) — {str(memo)[:42]}",
+                signal_strength=94.6,
+                exposure=float(amt),
+                entry_count=1,
+                diagnostic_entry=str(eno),
+                rationale=(
+                    f"{src} entry {eno} ({dt}, ${float(amt):,.2f}) was approved by {appr} ({title}), "
+                    f"exceeding their ${float(lim):,.2f} authority_matrix limit with no active delegation."
+                ),
+                expected_proving_docs=("approval_record", "journal_voucher", "registry_extract", "payee_setup"),
+                metadata={"entries": [str(eno)], "approval_limit": float(lim)},
             )
         )
 

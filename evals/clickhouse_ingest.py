@@ -37,15 +37,19 @@ APP_ROOT = Path(__file__).resolve().parent.parent
 if str(APP_ROOT) not in sys.path:
     sys.path.insert(0, str(APP_ROOT))
 
+from forensics.case_schema import LEDGER_FIELDS, resolve_headers  # noqa: E402
+
 # ---------------------------------------------------------------------------
 # Centralized ClickHouse Configuration
 # ---------------------------------------------------------------------------
+import json
 import re
 
 DEFAULT_DATABASE = "audit_clue"
 LEDGER_BATCH_SIZE = 25_000
 DATASET_ID_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]{1,63}$")
-_DATE_FMTS = ("%m/%d/%Y", "%Y-%m-%d", "%d %b %Y", "%B %d, %Y")
+_DATE_FMTS = ("%Y-%m-%d", "%m/%d/%Y", "%d.%m.%Y", "%Y/%m/%d", "%d/%m/%Y", "%d %b %Y", "%B %d, %Y")
+_PERSON_ID_PAREN_RE = re.compile(r"\(([A-Za-z][A-Za-z0-9._-]{0,12}\d+)\)")
 
 
 def load_env_files() -> None:
@@ -110,15 +114,62 @@ def get_clickhouse_client(
     return clickhouse_connect.get_client(**kwargs)
 
 
-def _parse_date(raw: str | None) -> date | None:
+def _parse_date(raw: str | None, *, preferred_fmt: str | None = None) -> date | None:
     val = str(raw or "").strip()
     if not val or val in {"-", "N/A", "none", "null"}:
         return None
-    for fmt in _DATE_FMTS:
+    fmts = (preferred_fmt, *_DATE_FMTS) if preferred_fmt else _DATE_FMTS
+    for fmt in fmts:
+        if not fmt:
+            continue
         try:
             return datetime.strptime(val, fmt).date()
         except ValueError:
             continue
+    return None
+
+
+def detect_ledger_date_format(ledger_path: Path, case_dir: Path | None = None) -> str | None:
+    """Detect unambiguous ledger date format from `case.json` or the first 3,000 ledger rows."""
+    if case_dir is not None:
+        case_meta_path = case_dir / "case.json"
+        if case_meta_path.is_file():
+            try:
+                meta = json.loads(case_meta_path.read_text(encoding="utf-8"))
+                fmt = str(meta.get("ledger_date_format") or "").strip()
+                if fmt:
+                    return fmt
+            except (OSError, json.JSONDecodeError):
+                pass
+
+    samples: list[str] = []
+    with gzip.open(ledger_path, "rt", encoding="utf-8", errors="replace", newline="") as fh:
+        reader = csv.DictReader(fh)
+        col_map = resolve_headers(list(reader.fieldnames or ()), LEDGER_FIELDS)
+        c_date = col_map.get("Posting date", "Posting date")
+        for idx, row in enumerate(reader):
+            val = _safe_str(row.get(c_date))
+            if val:
+                samples.append(val)
+            if idx >= 3000:
+                break
+
+    if not samples:
+        return None
+    if any("." in s and len(s.split(".")) == 3 for s in samples):
+        return "%d.%m.%Y"
+    if any("-" in s and len(s.split("-")[0]) == 4 for s in samples):
+        return "%Y-%m-%d"
+    slash_samples = [s.split("/") for s in samples if s.count("/") == 2]
+    if slash_samples:
+        if any(len(p[0]) == 4 for p in slash_samples):
+            return "%Y/%m/%d"
+        first_gt12 = any(p[0].isdigit() and int(p[0]) > 12 for p in slash_samples)
+        second_gt12 = any(p[1].isdigit() and int(p[1]) > 12 for p in slash_samples)
+        if first_gt12 and not second_gt12:
+            return "%d/%m/%Y"
+        if second_gt12 and not first_gt12:
+            return "%m/%d/%Y"
     return None
 
 
@@ -381,35 +432,55 @@ def ingest_ledger(
     batch: list[list[Any]] = []
     total_rows = 0
 
+    date_fmt = detect_ledger_date_format(ledger_path, case_dir=case_dir)
     with gzip.open(ledger_path, "rt", encoding="utf-8", errors="replace", newline="") as fh:
         reader = csv.DictReader(fh)
+        col_map = resolve_headers(list(reader.fieldnames or ()), LEDGER_FIELDS)
+        c_eno = col_map.get("Entry number", "Entry number")
+        c_line = col_map.get("Line", "Line")
+        c_lid = col_map.get("Line ID", "Line ID")
+        c_plid = col_map.get("Parent line ID", "Parent line ID")
+        c_pdate = col_map.get("Posting date", "Posting date")
+        c_src = col_map.get("Source", "Source")
+        c_doc = col_map.get("Document number", "Document number")
+        c_memo = col_map.get("Memo", "Memo")
+        c_acct = col_map.get("Account", "Account")
+        c_dr = col_map.get("Debit", "Debit")
+        c_cr = col_map.get("Credit", "Credit")
+        c_prep = col_map.get("Preparer", "Preparer")
+        c_app = col_map.get("Approver", "Approver")
+        c_stat = col_map.get("Status", "Status")
+        c_co = col_map.get("Company", "Company")
+        c_coc = col_map.get("Company code", "Company code")
+        c_pid = col_map.get("Preparer ID", "Preparer ID")
+        c_aid = col_map.get("Approver ID", "Approver ID")
         for row in reader:
-            raw_date = _safe_str(row.get("Posting date"))
-            parsed_date = _parse_date(raw_date) or date(1970, 1, 1)
-            line_str = _safe_str(row.get("Line"))
+            raw_date = _safe_str(row.get(c_pdate))
+            parsed_date = _parse_date(raw_date, preferred_fmt=date_fmt) or date(1970, 1, 1)
+            line_str = _safe_str(row.get(c_line))
             line_num = int(line_str) if line_str.isdigit() else 0
             batch.append(
                 [
                     dataset,
-                    _safe_str(row.get("Entry number")),
+                    _safe_str(row.get(c_eno)),
                     line_num,
-                    _safe_str(row.get("Line ID")),
-                    _safe_str(row.get("Parent line ID")),
+                    _safe_str(row.get(c_lid)),
+                    _safe_str(row.get(c_plid)),
                     parsed_date,
                     raw_date,
-                    _safe_str(row.get("Source")),
-                    _safe_str(row.get("Document number")),
-                    _safe_str(row.get("Memo")),
-                    _safe_str(row.get("Account")),
-                    _parse_decimal(row.get("Debit")),
-                    _parse_decimal(row.get("Credit")),
-                    _safe_str(row.get("Preparer")),
-                    _safe_str(row.get("Approver")),
-                    _safe_str(row.get("Status")),
-                    _safe_str(row.get("Company")),
-                    _safe_str(row.get("Company code")),
-                    _safe_str(row.get("Preparer ID")),
-                    _safe_str(row.get("Approver ID")),
+                    _safe_str(row.get(c_src)),
+                    _safe_str(row.get(c_doc)),
+                    _safe_str(row.get(c_memo)),
+                    _safe_str(row.get(c_acct)),
+                    _parse_decimal(row.get(c_dr)),
+                    _parse_decimal(row.get(c_cr)),
+                    _safe_str(row.get(c_prep)),
+                    _safe_str(row.get(c_app)),
+                    _safe_str(row.get(c_stat)),
+                    _safe_str(row.get(c_co)),
+                    _safe_str(row.get(c_coc)),
+                    _safe_str(row.get(c_pid)),
+                    _safe_str(row.get(c_aid)),
                 ]
             )
             if len(batch) >= LEDGER_BATCH_SIZE:
@@ -449,9 +520,9 @@ def _load_records_from_dir(case_dir: Path) -> dict[str, Any]:
         return []
 
     def _parse_person(raw: str) -> tuple[str, str]:
-        m = re.search(r"\((p-\d+)\)", raw or "")
+        m = _PERSON_ID_PAREN_RE.search(raw or "")
         pid = m.group(1) if m else ""
-        name = re.sub(r"\s*\(p-\d+\)\s*", "", raw or "").strip()
+        name = _PERSON_ID_PAREN_RE.sub("", raw or "").strip()
         return name, pid
 
     disclosures = _csv_rows(("disclosures/all.csv",))

@@ -26,7 +26,11 @@ export interface ReceiptBatch {
 
 export type AddDraftResult = "added" | "replaced" | "full";
 
-type PerDataset<T> = Record<DatasetKey, T>;
+// Uploaded cases add keys at runtime, so every read must handle a missing dataset.
+type PerDataset<T> = Partial<Record<DatasetKey, T>>;
+
+/** Shared empty tray for datasets without drafts. */
+export const NO_DRAFTS: TrayDraft[] = [];
 
 /** Outcomes after which a draft leaves the tray: Cortea answered for it. */
 const SETTLED: readonly ReceiptOutcome[] = ["correct", "wrong", "recorded"];
@@ -49,15 +53,15 @@ export function useTray() {
       dataset: DatasetKey,
       input: { leadId: string; leadTitle: string; draft: AccusationDraft; overridden: CheckCode[] }
     ): AddDraftResult => {
-      const current = drafts[dataset];
+      const current = drafts[dataset] ?? NO_DRAFTS;
       const existing = current.find((item) => item.leadId === input.leadId);
       if (!existing && current.length >= DRAFT_LIMITS.maxDrafts) return "full";
       const entry: TrayDraft = { ...input, draftId: existing?.draftId ?? nextDraftId(), lastOutcome: null };
       setDrafts((prev) => ({
         ...prev,
         [dataset]: existing
-          ? prev[dataset].map((item) => (item.leadId === input.leadId ? entry : item))
-          : [...prev[dataset], entry],
+          ? (prev[dataset] ?? NO_DRAFTS).map((item) => (item.leadId === input.leadId ? entry : item))
+          : [...(prev[dataset] ?? NO_DRAFTS), entry],
       }));
       return existing ? "replaced" : "added";
     },
@@ -65,7 +69,7 @@ export function useTray() {
   );
 
   const removeDraft = useCallback((dataset: DatasetKey, draftId: string) => {
-    setDrafts((prev) => ({ ...prev, [dataset]: prev[dataset].filter((item) => item.draftId !== draftId) }));
+    setDrafts((prev) => ({ ...prev, [dataset]: (prev[dataset] ?? NO_DRAFTS).filter((item) => item.draftId !== draftId) }));
   }, []);
 
   /**
@@ -81,7 +85,7 @@ export function useTray() {
     }
     setDrafts((prev) => ({
       ...prev,
-      [dataset]: prev[dataset]
+      [dataset]: (prev[dataset] ?? NO_DRAFTS)
         .filter((item) => {
           const outcome = outcomeByDraft.get(item.draftId);
           return outcome === undefined || !SETTLED.includes(outcome);
@@ -101,7 +105,7 @@ export function useTray() {
   const markDeliveryUnknown = useCallback((dataset: DatasetKey, draftIds: string[]) => {
     setDrafts((prev) => ({
       ...prev,
-      [dataset]: prev[dataset].map((item) =>
+      [dataset]: (prev[dataset] ?? NO_DRAFTS).map((item) =>
         draftIds.includes(item.draftId) ? { ...item, lastOutcome: "delivery_unknown" as const } : item
       ),
     }));

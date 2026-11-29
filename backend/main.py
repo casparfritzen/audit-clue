@@ -20,6 +20,7 @@ Use cases:
 from __future__ import annotations
 
 import logging
+import re
 import threading
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -31,7 +32,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 
-from backend import accuse, config, cortea, docview, evidence_actions, leads, ledger, pbc, reading
+from backend import accuse, cases, config, cortea, docview, evidence_actions, leads, ledger, pbc, reading
 from backend.request_limit import RequestBodyLimit
 from backend.schemas import (
     AccusationsResponse,
@@ -55,6 +56,7 @@ from backend.security import (
     sanitize_error_message,
     validate_dataset,
     validate_entry_number,
+    validate_read_dataset,
     validate_safe_id,
 )
 from evals.hydrogen_intake_app import UPLOAD_PATH, _read_body, install_workbench_intake
@@ -95,7 +97,9 @@ app.add_middleware(
     RequestBodyLimit,
     max_bytes=config.MAX_REQUEST_BODY_BYTES,
     streamed_post_paths=frozenset({UPLOAD_PATH}),
-    streamed_post_pattern=evidence_actions.VERSION_UPLOAD_PATH,
+    streamed_post_pattern=re.compile(
+        f"(?:{evidence_actions.VERSION_UPLOAD_PATH.pattern})|(?:{cases.CASE_FILE_UPLOAD_PATH.pattern})"
+    ),
 )
 app.add_middleware(
     CORSMiddleware,
@@ -105,6 +109,7 @@ app.add_middleware(
     allow_headers=["Content-Type", "Accept", "X-Request-Id"],
 )
 install_workbench_intake(app)
+cases.install_case_routes(app)
 
 
 @app.middleware("http")
@@ -174,7 +179,7 @@ def health() -> dict[str, Any]:
 @app.get("/api/datasets/{dataset}/overview", response_model=OverviewResponse)
 def get_overview(dataset: str) -> dict[str, Any]:
     """Ledger size plus Cortea's live meter and standing claims (`null` when unreachable)."""
-    ds = validate_dataset(dataset)
+    ds = validate_read_dataset(dataset)
     if ledger.ledger_path(ds) is None:
         raise ApiError(404, "dataset_not_loaded", f"No ledger for dataset '{ds}' on this server.")
     bundle = leads.cached_bundle(ds)
@@ -195,20 +200,20 @@ def get_overview(dataset: str) -> dict[str, Any]:
 @app.get("/api/datasets/{dataset}/leads", response_model=LeadsResponse)
 def list_leads(dataset: str) -> dict[str, Any]:
     """Server-ordered schemes plus cleared look-alikes."""
-    return leads.list_leads(validate_dataset(dataset))
+    return leads.list_leads(validate_read_dataset(dataset))
 
 
 @app.get("/api/datasets/{dataset}/leads/{lead_id}", response_model=LeadDetail)
 def get_lead_detail(dataset: str, lead_id: str) -> dict[str, Any]:
     """Full investigation bundle for one scheme."""
-    ds = validate_dataset(dataset)
+    ds = validate_read_dataset(dataset)
     return leads.lead_detail(ds, validate_safe_id(lead_id, "lead_id"))
 
 
 @app.get("/api/datasets/{dataset}/entries/{entry_number}", response_model=EntryLookupResponse)
 def get_entry(dataset: str, entry_number: str) -> dict[str, Any]:
     """All journal lines of one Entry number (bound parameter, no free-form SQL)."""
-    ds = validate_dataset(dataset)
+    ds = validate_read_dataset(dataset)
     entry = validate_entry_number(entry_number)
     if ledger.ledger_path(ds) is None:
         raise ApiError(404, "dataset_not_loaded", f"No ledger for dataset '{ds}' on this server.")

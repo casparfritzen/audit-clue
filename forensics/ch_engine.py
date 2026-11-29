@@ -425,6 +425,8 @@ def case_database_name(ledger_path: Path) -> str:
 
 
 _BUILD_LOCK = threading.Lock()
+# Case databases this process created (not ones that already existed); test teardown drops them.
+CREATED_DATABASES: set[str] = set()
 
 
 def _table_exists(admin: Any, database: str, table: str) -> bool:
@@ -446,7 +448,10 @@ def _ensure_ledger_database(ledger_path: Path) -> tuple[str, dict[str, Any]]:
                 return database, json.loads(rows[0][0])
             t0 = time.perf_counter()
             columns, rows, profile = read_ledger_file(ledger_path)
+            existed = bool(admin.query(f"EXISTS DATABASE `{database}`").result_rows[0][0])
             admin.command(f"CREATE DATABASE IF NOT EXISTS `{database}`")
+            if not existed:
+                CREATED_DATABASES.add(database)
             for table in ("ledger", "ledger_input_profile"):
                 admin.command(f"DROP TABLE IF EXISTS `{database}`.`{table}`")
             col_defs = ", ".join(f"{quote_identifier(c)} {_column_type(c)}" for c in columns)
@@ -505,6 +510,27 @@ def open_ledger_connection(
     if record_tables:
         _ensure_record_tables(database, record_tables)
     return ClickHouseConnection(database, profile=profile)
+
+
+def drop_created_databases() -> list[str]:
+    """Drop the case databases this process created and return their names.
+
+    Only databases built from scratch here are dropped, so shared pre-loaded case
+    databases (for example the hosted workbench's Practice and Final) are never touched.
+    """
+    with _BUILD_LOCK:
+        names = sorted(CREATED_DATABASES)
+        if not names:
+            return []
+        admin = clickhouse_client()
+        try:
+            for name in names:
+                if name.startswith(CASE_DATABASE_PREFIX) and _IDENTIFIER.match(name):
+                    admin.command(f"DROP DATABASE IF EXISTS `{name}`")
+                CREATED_DATABASES.discard(name)
+        finally:
+            admin.close()
+        return names
 
 
 def find_ledger_path(dataset_dir: Path) -> Path:

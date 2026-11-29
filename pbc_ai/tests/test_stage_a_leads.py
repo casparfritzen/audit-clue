@@ -263,7 +263,7 @@ def test_scan_with_stage_a_puts_its_top_entry_first_in_plan(tmp_path: Path, monk
     cfg = load_final_config(dataset="final", raw_data_dir=raw_dir, state_dir=tmp_path / "state")
     baseline = run_scan_stage(cfg, verbose=False)
     baseline_diag = {tx for lead in baseline["leads"] for tx in lead.get("diagnostic_transaction_ids") or []}
-    target = next(f"GJ-2026-000000{i}" for i in range(4, 0, -1) if f"GJ-2026-000000{i}" not in baseline_diag)
+    target = next(f"GJ-2096-000000{i}" for i in range(4, 0, -1) if f"GJ-2096-000000{i}" not in baseline_diag)
 
     client = FakeClickHouseClient(row_count=int(baseline["ledger_rows"]))
     monkeypatch.setattr(stage_a_leads, "_default_client_factory", lambda: client)

@@ -6,7 +6,8 @@
 import { ArrowRight, Briefcase, Check, FolderDown, FolderUp, ListChecks, LoaderCircle, ScanText, type LucideIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import type { IntakeDocumentType } from "../../api/intake";
-import { CONNECTED_INTAKE } from "../../config";
+import { CASE_MINING, CONNECTED_INTAKE } from "../../config";
+import { mineCase, planMining, type MiningState } from "../../state/caseMining";
 import {
   classifyEvidence, expandCaseUploads, extractEvidence, MAX_CASE_BYTES, MAX_CASE_FILES, validateEvidence,
   type EvidenceRole, type ImportedCase, type ImportedEvidence, type PendingEvidence,
@@ -55,6 +56,7 @@ export function NewCase({ visible, onLeave, onExtractionReady, onCancel, onCompl
   const [extraction, setExtraction] = useState<Extraction>({ status: "idle" });
   const [now, setNow] = useState(0);
   const [selections, setSelections] = useState<MappingSelections>({});
+  const [mining, setMining] = useState<MiningState>({ status: "idle" });
   const mainPane = useRef<HTMLElement>(null);
   const run = useRef(0);
   const inFlight = useRef(false);
@@ -145,6 +147,7 @@ export function NewCase({ visible, onLeave, onExtractionReady, onCancel, onCompl
     onExtractionReady(false);
     setExtraction({ status: "running", startedAt, files: [], activeFile: null });
     setSelections({});
+    setMining({ status: "idle" });
     setStep("Extraction");
     const results: ImportedEvidence[] = [];
 
@@ -174,6 +177,33 @@ export function NewCase({ visible, onLeave, onExtractionReady, onCancel, onCompl
     } finally {
       inFlight.current = false;
     }
+    if (runId === run.current) void startMining(runId, results);
+  }
+
+  /** Uploads the ledger and records and mines schemes on the server, after local extraction. */
+  async function startMining(runId: number, results: readonly ImportedEvidence[]) {
+    if (!CASE_MINING) {
+      setMining({ status: "unavailable", note: "Scheme mining needs the workbench server. It does not run on demo data." });
+      return;
+    }
+    const plan = planMining(results);
+    if (plan.blocked) {
+      setMining({ status: "unavailable", note: plan.blocked });
+      return;
+    }
+    setMining({ status: "running", progress: null });
+    try {
+      const mined = await mineCase(
+        plan,
+        (progress) => { if (runId === run.current) setMining({ status: "running", progress }); },
+        () => runId !== run.current,
+      );
+      if (mined && runId === run.current) setMining({ status: "done", dataset: mined.dataset, scan: mined.scan });
+    } catch (error) {
+      if (runId !== run.current) return;
+      const reason = error instanceof Error ? error.message : "The server could not mine this case.";
+      setMining({ status: "failed", note: reason });
+    }
   }
 
   /** Removes an optional file from this case without changing its stored source or review. */
@@ -194,13 +224,15 @@ export function NewCase({ visible, onLeave, onExtractionReady, onCancel, onCompl
       refNo: details.refNo.trim(),
       importedAt: new Date().toISOString(),
       fileList: withLedgerMappings(extraction.files, mappings, selections),
+      ...(mining.status === "done" ? { minedDataset: mining.dataset } : {}),
+      ...(mining.status === "failed" || mining.status === "unavailable" ? { miningNote: mining.note } : {}),
     });
   }
 
   const next = {
     Case: { label: "Continue", allow: validDetails, action: () => { if (validDetails) setStep("Evidence"); } },
     Evidence: { label: "Start extraction", allow: readyToExtract, action: () => void startExtraction() },
-    Extraction: { label: "Review results", allow: extraction.status === "done", action: () => setStep("Review") },
+    Extraction: { label: "Review results", allow: extraction.status === "done" && mining.status !== "running" && mining.status !== "idle", action: () => setStep("Review") },
     Review: { label: "Open workbench", allow: canOpenCase(mappings, selections), action: completeCase },
   }[step];
   const acceptsDrop = step === "Evidence";
@@ -274,11 +306,12 @@ export function NewCase({ visible, onLeave, onExtractionReady, onCancel, onCompl
           )}
           {step === "Extraction" && extraction.status !== "idle" && (
             <CaseExtractionStep files={files} results={extraction.files} elapsed={elapsed} running={running}
-              activeFile={extraction.status === "running" ? extraction.activeFile : null} onLeave={onLeave} />
+              activeFile={extraction.status === "running" ? extraction.activeFile : null} onLeave={onLeave}
+              mining={mining} onRetryMining={() => extraction.status === "done" && void startMining(run.current, extraction.files)} />
           )}
           {step === "Review" && extraction.status === "done" && (
             <CaseReviewStep details={details} files={extraction.files} elapsed={elapsed} mappings={mappings} selections={selections}
-              onEditEvidence={() => setStep("Evidence")} onSkipFile={skipFile}
+              onEditEvidence={() => setStep("Evidence")} onSkipFile={skipFile} mining={mining}
               onSelection={(key, column, confirmed) => setSelections((previous) => ({ ...previous, [key]: { column, confirmed } }))} />
           )}
         </div>
@@ -286,9 +319,12 @@ export function NewCase({ visible, onLeave, onExtractionReady, onCancel, onCompl
 
       <footer className="nc-footer">
         <span className="nc-footer-note">
-          {CONNECTED_INTAKE
-            ? "Files set to Invoice or Bank statement are sent to the workbench and stored for review. Other files stay in this tab."
-            : "Files stay in this tab."}
+          {CASE_MINING
+            ? "To mine schemes, the ledger and records are uploaded to the workbench server."
+              + (CONNECTED_INTAKE ? " Files set to Invoice or Bank statement are stored for review." : "")
+            : CONNECTED_INTAKE
+              ? "Files set to Invoice or Bank statement are sent to the workbench and stored for review. Other files stay in this tab."
+              : "Files stay in this tab."}
         </span>
         <div>
           {step !== "Case" && !running && (

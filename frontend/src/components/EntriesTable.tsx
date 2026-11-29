@@ -6,7 +6,7 @@
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { HOSTED_WORKBENCH } from "../config";
-import type { DatasetKey, LeadDetail } from "../types/contract";
+import { isCaseDataset, type DatasetKey, type LeadDetail } from "../types/contract";
 import { formatUsd, plural } from "../utils/format";
 import { PULL_STATE, TONE_BADGE } from "../utils/semantics";
 import { EntryDrilldown } from "./EntryDrilldown";
@@ -63,7 +63,8 @@ export function EntriesTable({ dataset, lead, pendingPull, pbcLocked, initialOpe
   };
 
   const busy = pendingPull !== null;
-  const entriesNote = HOSTED_WORKBENCH ? "Held evidence only" : pendingPull ? `Pulling ${pendingPull}…` : pbcLocked ? "PBC locked on Final" : "";
+  const entriesNote = isCaseDataset(dataset) ? "Uploaded case · no PBC" : HOSTED_WORKBENCH ? "Held evidence only"
+    : pendingPull ? `Pulling ${pendingPull}…` : pbcLocked ? "PBC locked on Final" : "";
   const summaryPrefix = `${plural(lead.entries.length, "entry", "entries")} · ${heldCount} held`;
 
   return (

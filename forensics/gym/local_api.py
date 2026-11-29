@@ -152,7 +152,7 @@ class LocalCorteaAPI:
                 "code": "UNKNOWN_TRANSACTION",
                 "message": (
                     f"One or more transaction IDs are not in the ledger ({unknown[:3]}). "
-                    "Use the ledger's Entry number (for example GJ-2025-0000123), not the Line ID (JEL-...)."
+                    "Use the ledger's Entry number (for example GJ-2095-0000123), not the Line ID (JEL-...)."
                 ),
                 "retryable": False,
             }

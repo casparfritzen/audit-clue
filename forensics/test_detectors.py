@@ -9,7 +9,7 @@ Overview:
       false-flagging normal final-pay + severance leavers.
     - Expense claim policy daily-allowance exemption, same-title peer comparison, and >=$500
       missing second-approval detection.
-    - Dynamic fiscal year derivation (no hardcoded 2025/2026/GJ-2025-0000001 literals).
+    - Dynamic fiscal year derivation (no hardcoded 2025/2026/GJ-2095-0000001 literals).
     - Removal of hard [:3]/[:4]/[:5] caps and deterministic byte-identical output across runs.
 
 Use Cases:
@@ -296,7 +296,7 @@ def test_vendor_and_sales_rep_grouping_and_dynamic_fiscal_year(isolated_raw_data
         ["S-004", "Delta Chambers Ltd", "equipment", "Berlin"],
     ]
     rows: list[list[str]] = []
-    # Opening balance in 2028 (must be excluded dynamically without GJ-2025-0000001 literal)
+    # Opening balance in 2028 (must be excluded dynamically without GJ-2095-0000001 literal)
     rows.extend(
         _make_entry_rows(
             "GJ-2028-0000001", "01/01/2028", "General", "Not applicable - internal journal",

@@ -27,6 +27,14 @@ ENV_PATH = Path(os.environ.get("AUDIT_CLUE_ENV_PATH") or PROJECT_ROOT / ".env")
 ALLOWED_DATASETS: tuple[str, ...] = ("practice", "final")
 LEDGER_FILENAMES: tuple[str, ...] = ("ledger.csv.gz", "ledger.csv")
 
+# Uploaded cases (backend/cases.py): an auditor's ledger and records, scanned like a dataset.
+# A case is stored under RAW_DATA_DIR/<case id>/ and is served by the read-only dataset routes.
+CASE_ID_PATTERN = r"case-[0-9a-f]{16}"
+CASE_UPLOAD_MAX_FILE_BYTES = 64 * 1024 * 1024
+CASE_UPLOAD_MAX_TOTAL_BYTES = 256 * 1024 * 1024
+CASE_UPLOAD_MAX_FILES = 200
+CASE_RECORD_EXTENSIONS: tuple[str, ...] = (".csv", ".html", ".htm", ".pdf", ".txt", ".eml", ".png", ".jpg", ".jpeg")
+
 # HTTP hardening
 MAX_REQUEST_BODY_BYTES = 1_048_576  # 1 MiB cap for JSON API payloads
 CORS_ALLOWED_ORIGINS: tuple[str, ...] = ("http://localhost:5173", "http://127.0.0.1:5173")
