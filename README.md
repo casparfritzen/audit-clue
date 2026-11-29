@@ -2,7 +2,7 @@
 
 Audit Clue traces suspicious general-ledger entries back to the person who acted, the verbatim document exhibit that proves it, and the company policy that could clear them. ClickHouse Cloud ran three forensic aggregations on **1.08 million ledger rows in 3.16 seconds**, and our Gemini 4 investigator workflow found **59 of 60 culprits with zero wrong accusations** across three blind companies.
 
-**[Live Jury Walkthrough](https://bbh26-warroom-540563312067.europe-west1.run.app/jury)** · **[System Architecture](Design.md)** · **[Wire Contract](CONTRACT.md)** · **[Security Report](docs/SECURITY.md)**
+**[Live Jury Walkthrough](https://bbh26-warroom-540563312067.europe-west1.run.app/jury)** · **[2-Minute Video Demo (Loom)](https://www.loom.com/share/7f5b6dd6965746d2adcdca1ccaa76050)** · **[System Architecture](Design.md)** · **[Wire Contract](CONTRACT.md)** · **[Security Report](docs/SECURITY.md)**
 
 ![5 partner technologies](https://img.shields.io/badge/partners-5-24384b)
 ![279 regression tests passed](https://img.shields.io/badge/regression_tests-279_passed-23684d)
