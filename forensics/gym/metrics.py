@@ -14,7 +14,7 @@ class DetectorRows:
     """Count filtered SQL rows consumed by a detector on pre-profile revisions."""
 
     def __init__(self, cursor):
-        """Wrap a cursor while retaining DuckDB's chained execute/fetch interface."""
+        """Wrap a cursor while retaining the chained execute/fetch interface of the scanner connection."""
         self.cursor = cursor
         self.rows = 0
 

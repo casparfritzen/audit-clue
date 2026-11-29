@@ -142,15 +142,15 @@ export function DocumentViewer({
   if (lead.documents.length === 0 || activeDoc === null) {
     return (
       <section className="flex h-full min-h-0 min-w-0 flex-col border-l border-line bg-paper" aria-label="Exhibits">
-        <div className="flex flex-1 flex-col items-center justify-center gap-1.5 p-8 text-center">
+        <div className="flex flex-1 flex-col items-center justify-center gap-2 p-10 text-center">
           <span
             aria-hidden="true"
-            className="grid h-[34px] w-[34px] place-items-center rounded-[9px] bg-selected text-ink-4"
+            className="grid h-10 w-10 place-items-center rounded-[10px] bg-selected text-ink-4"
           >
-            <FileSearch size={15} />
+            <FileSearch size={18} />
           </span>
-          <div className="mt-1 text-[14px] font-medium text-ink">No exhibits yet</div>
-          <p className="m-0 max-w-[280px] text-[12px] text-ink-3 text-balance">
+          <div className="mt-1.5 text-[16px] font-medium text-ink">No exhibits yet</div>
+          <p className="m-0 max-w-[320px] text-[14px] text-ink-3 text-balance">
             Source documents appear here once an entry is pulled. Ledger names alone are not evidence.
           </p>
         </div>
@@ -218,12 +218,12 @@ export function DocumentViewer({
 
   return (
     <section className="flex h-full min-h-0 min-w-0 flex-col border-l border-line bg-paper" aria-label="Exhibits">
-      <div className="flex shrink-0 items-center gap-1 border-b border-line bg-paper pt-2.5 pr-3 pl-4">
+      <div className="flex shrink-0 items-center gap-1 border-b border-line bg-paper pt-3 pr-[14px] pl-[18px]">
         <div
           role="tablist"
           aria-label="Held exhibits"
           onKeyDown={handleTabKeyDown}
-          className="flex min-w-0 flex-1 gap-3 overflow-hidden"
+          className="flex min-w-0 flex-1 gap-[14px] overflow-hidden"
         >
           {lead.documents.map((doc, index) => {
             const isActive = doc.document_id === activeDoc.document_id;
@@ -238,28 +238,28 @@ export function DocumentViewer({
                 tabIndex={isActive ? 0 : -1}
                 title={doc.filename}
                 onClick={() => onSelectDoc(doc.document_id)}
-                className={`flex cursor-pointer items-baseline gap-1.5 rounded-[3px] border-none bg-transparent pt-[3px] pb-[8px] transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink ${
+                className={`flex cursor-pointer items-baseline gap-[7px] rounded-[3px] border-none bg-transparent pt-1 pb-[10px] transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink ${
                   isActive
                     ? "min-w-[48px] flex-[0_1_auto] text-ink shadow-[inset_0_-2px_0_var(--color-ink)]"
                     : "flex-none text-ink-3"
                 }`}
               >
                 <span
-                  className={`inline-grid h-[18px] w-[18px] shrink-0 place-items-center self-center rounded-[4px] text-[10.5px] font-semibold ${
+                  className={`inline-grid h-5 w-5 shrink-0 place-items-center self-center rounded-[5px] text-[12px] font-semibold ${
                     isActive ? "bg-rose-row text-rose-ink" : "bg-transparent text-ink-muted"
                   }`}
                 >
                   {exhibitLetter(index)}
                 </span>
                 {showName ? (
-                  <span className="min-w-0 truncate text-[12px]">{docDisplayName(doc.filename)}</span>
+                  <span className="min-w-0 truncate text-[14px]">{docDisplayName(doc.filename)}</span>
                 ) : null}
               </button>
             );
           })}
         </div>
 
-        <div className="ml-2 flex shrink-0 items-center gap-[2px] pb-[5px]">
+        <div className="ml-[10px] flex shrink-0 items-center gap-[2px] pb-[6px]">
           {isImageDoc ? (
             <>
               <button
@@ -267,13 +267,13 @@ export function DocumentViewer({
                 onClick={() => setPageDelta(-1)}
                 disabled={pageIndex <= 0}
                 aria-label="Previous page"
-                className="grid h-[24px] w-[24px] cursor-pointer place-items-center border-none bg-transparent text-ink-3 transition-colors hover:text-ink disabled:cursor-default disabled:opacity-35"
+                className="grid h-7 w-7 cursor-pointer place-items-center border-none bg-transparent text-ink-3 transition-colors hover:text-ink disabled:cursor-default disabled:opacity-35"
               >
-                <ChevronLeft size={12.5} aria-hidden="true" />
+                <ChevronLeft size={14} aria-hidden="true" />
               </button>
               <span
                 aria-label={`Page ${pageIndex + 1} of ${pageCount}`}
-                className="min-w-[34px] text-center font-mono text-[11px] text-ink-3 tabular-nums"
+                className="font-mono text-[12.5px] text-ink-3 tabular-nums"
               >
                 {pageIndex + 1}/{pageCount}
               </span>
@@ -282,9 +282,9 @@ export function DocumentViewer({
                 onClick={() => setPageDelta(1)}
                 disabled={pageIndex >= pageCount - 1}
                 aria-label="Next page"
-                className="mr-1.5 grid h-[24px] w-[24px] cursor-pointer place-items-center border-none bg-transparent text-ink-3 transition-colors hover:text-ink disabled:cursor-default disabled:opacity-35"
+                className="mr-2 grid h-7 w-7 cursor-pointer place-items-center border-none bg-transparent text-ink-3 transition-colors hover:text-ink disabled:cursor-default disabled:opacity-35"
               >
-                <ChevronRight size={12.5} aria-hidden="true" />
+                <ChevronRight size={14} aria-hidden="true" />
               </button>
             </>
           ) : null}
@@ -294,14 +294,14 @@ export function DocumentViewer({
             onClick={handleZoomOut}
             disabled={!canZoomOut}
             aria-label="Zoom out"
-            className="grid h-[24px] w-[24px] cursor-pointer place-items-center border-none bg-transparent text-ink-3 transition-colors hover:text-ink disabled:cursor-default disabled:opacity-35"
+            className="grid h-7 w-7 cursor-pointer place-items-center border-none bg-transparent text-ink-3 transition-colors hover:text-ink disabled:cursor-default disabled:opacity-35"
           >
-            <Minus size={12.5} aria-hidden="true" />
+            <Minus size={14} aria-hidden="true" />
           </button>
           <span
             aria-live="polite"
             aria-label={`Zoom ${Math.round(zoom * 100)} percent`}
-            className="min-w-[34px] text-center font-mono text-[11px] text-ink-3 tabular-nums"
+            className="min-w-[40px] text-center font-mono text-[12.5px] text-ink-3 tabular-nums"
           >
             {Math.round(zoom * 100)}%
           </span>
@@ -310,9 +310,9 @@ export function DocumentViewer({
             onClick={handleZoomIn}
             disabled={!canZoomIn}
             aria-label="Zoom in"
-            className="grid h-[24px] w-[24px] cursor-pointer place-items-center border-none bg-transparent text-ink-3 transition-colors hover:text-ink disabled:cursor-default disabled:opacity-35"
+            className="grid h-7 w-7 cursor-pointer place-items-center border-none bg-transparent text-ink-3 transition-colors hover:text-ink disabled:cursor-default disabled:opacity-35"
           >
-            <Plus size={12.5} aria-hidden="true" />
+            <Plus size={14} aria-hidden="true" />
           </button>
 
           <button
@@ -321,9 +321,9 @@ export function DocumentViewer({
             aria-label={focus ? "Show checks" : "Widen exhibit"}
             title={focus ? "Show checks" : "Widen exhibit"}
             aria-pressed={focus}
-            className="ml-1 grid h-[24px] w-[24px] cursor-pointer place-items-center border-none bg-transparent text-ink-3 transition-colors hover:text-ink"
+            className="ml-1 grid h-7 w-7 cursor-pointer place-items-center border-none bg-transparent text-ink-3 transition-colors hover:text-ink"
           >
-            {focus ? <Minimize2 size={12.5} aria-hidden="true" /> : <Maximize2 size={12.5} aria-hidden="true" />}
+            {focus ? <Minimize2 size={14} aria-hidden="true" /> : <Maximize2 size={14} aria-hidden="true" />}
           </button>
         </div>
       </div>
@@ -332,7 +332,7 @@ export function DocumentViewer({
         {showQuoteNotFound ? (
           <div
             role="alert"
-            className="mx-5 mt-3 rounded-[7px] bg-bad-banner px-3 py-2 text-[12px] shadow-[inset_3px_0_0_var(--color-bad-strong)] text-pretty"
+            className="mx-6 mt-4 rounded-[8px] bg-bad-banner px-[14px] py-[10px] text-[14px] shadow-[inset_3px_0_0_var(--color-bad-strong)] text-pretty"
           >
             <span className="font-medium text-bad-strong">Quote not found in this exhibit.</span>{" "}
             <span className="text-ink-body">
@@ -341,12 +341,12 @@ export function DocumentViewer({
           </div>
         ) : null}
 
-        <div className="bg-paper px-5 pt-4 pb-8" style={{ zoom: isImageDoc ? 1 : zoom }}>
-          <div className="mb-4 flex items-center gap-2.5">
-            <span className="grid h-[20px] w-[20px] shrink-0 place-items-center rounded-[5px] bg-rose-row text-[11.5px] font-semibold text-rose-ink">
+        <div className="bg-paper px-6 pt-[22px] pb-10" style={{ zoom: isImageDoc ? 1 : zoom }}>
+          <div className="mb-5 flex items-center gap-3">
+            <span className="grid h-6 w-6 shrink-0 place-items-center rounded-[6px] bg-rose-row text-[13px] font-semibold text-rose-ink">
               {exhibitLetter(activeDocIndex)}
             </span>
-            <h2 className="m-0 min-w-0 flex-1 text-[15px] font-semibold leading-[1.3] tracking-[-0.01em] text-ink wrap-anywhere">
+            <h2 className="m-0 min-w-0 flex-1 text-[18px] font-semibold leading-[1.3] tracking-[-0.01em] text-ink wrap-anywhere">
               {docTitle}
             </h2>
 
@@ -358,18 +358,18 @@ export function DocumentViewer({
                 title="File details"
                 aria-haspopup="dialog"
                 aria-expanded={infoOpen}
-                className={`grid h-[24px] w-[24px] cursor-pointer place-items-center rounded-[6px] border text-ink-3 transition-colors hover:text-ink ${
+                className={`grid h-7 w-7 cursor-pointer place-items-center rounded-[7px] border text-ink-3 transition-colors hover:text-ink ${
                   infoOpen ? "border-ink-faint bg-selected" : "border-line-strong bg-paper hover:bg-hover"
                 }`}
               >
-                <Info size={12.5} aria-hidden="true" />
+                <Info size={14} aria-hidden="true" />
               </button>
 
               {infoOpen ? (
                 <div
                   role="dialog"
                   aria-label="File details"
-                  className="absolute top-[30px] right-0 z-30 grid w-[260px] grid-cols-[66px_minmax(0,1fr)] gap-x-2 gap-y-[6px] rounded-[8px] border border-line-strong bg-paper p-2.5 text-[11.5px] leading-[1.4] shadow-[0_10px_30px_var(--color-shadow-pop)]"
+                  className="absolute top-[34px] right-0 z-30 grid w-[300px] grid-cols-[78px_minmax(0,1fr)] gap-x-[10px] gap-y-[7px] rounded-[10px] border border-line-strong bg-paper px-[14px] py-3 text-[13px] leading-[1.4] shadow-[0_10px_30px_var(--color-shadow-pop)]"
                 >
                   <span className="text-ink-4">File</span>
                   <span className="font-mono text-ink wrap-anywhere">{activeDoc.filename}</span>
@@ -398,24 +398,24 @@ export function DocumentViewer({
           {state.status === "error" ? (
             <div
               role="alert"
-              className="rounded-[7px] border border-bad-border bg-bad-banner px-3.5 py-3 text-[12px] text-ink-body"
+              className="rounded-[8px] border border-bad-border bg-bad-banner px-4 py-4 text-[14px] text-ink-body"
             >
               <div className="font-semibold text-bad-strong">{activeDoc.filename} unavailable</div>
-              {state.error ? <p className="mt-1 mb-0 text-[11.5px] text-ink-2">{state.error}</p> : null}
+              {state.error ? <p className="mt-1 mb-0 text-[13.5px] text-ink-2">{state.error}</p> : null}
               <button
                 type="button"
                 onClick={retry}
-                className="mt-2.5 cursor-pointer rounded-[5px] border border-line-strong bg-paper px-2.5 py-1 text-[11.5px] font-medium text-ink hover:bg-hover"
+                className="mt-3 cursor-pointer rounded-[6px] border border-line-strong bg-paper px-3 py-1.5 text-[13px] font-medium text-ink hover:bg-hover"
               >
                 Retry exhibit
               </button>
             </div>
           ) : state.status === "loading" || docView === null ? (
-            <div aria-busy="true" aria-label={`Loading ${activeDoc.filename}`} className="flex flex-col gap-2.5">
-              <span className="h-[15px] w-[55%] rounded-[4px] bg-line-soft" />
-              <span className="mb-2 h-[9px] w-[35%] rounded-[4px] bg-line-faint" />
+            <div aria-busy="true" aria-label={`Loading ${activeDoc.filename}`} className="flex flex-col gap-3">
+              <span className="h-[18px] w-[55%] rounded-[4px] bg-line-soft" />
+              <span className="mb-[10px] h-[11px] w-[35%] rounded-[4px] bg-line-faint" />
               {SKELETON_WIDTHS.map((width, index) => (
-                <span key={index} style={{ width }} className="h-[9px] rounded-[4px] bg-line-faint" />
+                <span key={index} style={{ width }} className="h-[11px] rounded-[4px] bg-line-faint" />
               ))}
             </div>
           ) : docView.view.kind === "table" ? (
@@ -449,7 +449,7 @@ export function DocumentViewer({
           ) : (
             <div
               role="alert"
-              className="rounded-[7px] border border-bad-border bg-bad-banner px-3.5 py-3 text-[12px] text-bad-strong"
+              className="rounded-[8px] border border-bad-border bg-bad-banner px-4 py-4 text-[14px] text-bad-strong"
             >
               Unsupported exhibit view returned by server.
             </div>

@@ -1,10 +1,8 @@
-"""Read-only SQL query engine backed by ClickHouse Cloud or local DuckDB fallback."""
+"""Read-only SQL entry points for the scanner; every query runs in ClickHouse (see `forensics.ch_engine`)."""
 
 from __future__ import annotations
 
-import csv
 import datetime as dt
-import gzip
 import json
 import decimal
 import os
@@ -14,10 +12,8 @@ import time
 from pathlib import Path
 from typing import Any
 
-import duckdb
-
-from forensics.case_schema import LEDGER_FIELDS, REQUIRED_LEDGER_FIELDS, resolve_headers
-from forensics.config import DUCKDB_CSV_SAMPLE_SIZE, WORKTREE_PRACTICE_FALLBACK_DIR
+from forensics.ch_engine import ClickHouseConnection, find_ledger_path, open_ledger_connection
+from forensics.config import WORKTREE_PRACTICE_FALLBACK_DIR
 from forensics.ledger_roles import resolve_ledger_roles
 from forensics.records_parser import RAW_DATA_DIR, load_records
 
@@ -28,7 +24,7 @@ try:
 except ImportError:
     pass
 
-_DUCKDB_CACHE: dict[str, duckdb.DuckDBPyConnection] = {}
+_CONNECTION_CACHE: dict[str, ClickHouseConnection] = {}
 _CACHE_LOCK = threading.RLock()
 
 _FORBIDDEN_KEYWORDS_RE = re.compile(
@@ -44,7 +40,9 @@ _FORBIDDEN_FUNCTIONS_RE = re.compile(
     r"\b("
     r"read_csv|read_csv_auto|read_parquet|read_json|read_json_auto|"
     r"read_text|read_blob|glob|httpfs|getenv|system|"
-    r"url|s3|remote|hdfs|file|mysql|postgresql|sqlite|odbc|jdbc"
+    r"url|s3|s3Cluster|remote|remoteSecure|cluster|clusterAllReplicas|hdfs|file|mysql|postgresql|sqlite|odbc|jdbc|"
+    r"executable|azureBlobStorage|gcs|iceberg|deltaLake|hudi|input|mongodb|redis|dictionary|merge|"
+    r"fileCluster|urlCluster|loop|generateRandom"
     r")\b",
     flags=re.IGNORECASE,
 )
@@ -104,220 +102,73 @@ def _json_safe(value: Any) -> Any:
     return str(value)
 
 
-def _quote_identifier(value: str) -> str:
-    """Escape a case-supplied column name for use as a DuckDB identifier."""
-    return '"' + value.replace('"', '""') + '"'
-
-
-def _create_string_table(con: duckdb.DuckDBPyConnection, table_name: str, rows: list[dict[str, Any]], columns: list[str] | None = None) -> None:
-    """Create a record table with quoted identifiers and bound values."""
-    table = _quote_identifier(table_name)
-    if not rows:
-        cols = columns or ["_empty"]
-        col_defs = ", ".join(f"{_quote_identifier(col)} VARCHAR" for col in cols)
-        con.execute(f'CREATE TABLE {table} ({col_defs})')
-        return
-
-    cols = columns or list(rows[0].keys())
-    col_defs = ", ".join(f"{_quote_identifier(col)} VARCHAR" for col in cols)
-    con.execute(f'CREATE TABLE {table} ({col_defs})')
-    placeholders = ", ".join(["?"] * len(cols))
-    payload = [[str(row.get(col, "")) if row.get(col) is not None else "" for col in cols] for row in rows]
-    con.executemany(f'INSERT INTO {table} VALUES ({placeholders})', payload)
-
-
-
-_DATE_FORMATS = ("%m/%d/%Y", "%Y-%m-%d", "%d/%m/%Y", "%d.%m.%Y", "%Y/%m/%d")
-_AMOUNT_COLUMNS = ("Debit", "Credit")
-
-
-def normalize_ledger_types(
-    con: Any, table: str = "ledger", *, date_profile: dict[str, Any] | None = None,
-) -> dict[str, str]:
-    """Force the ledger's date and amount columns to real DATE / DOUBLE types.
-
-    DuckDB's CSV type sniffing works on a sample and can leave "Posting date" (or the
-    amount columns) as text on a ledger it has not seen before, which breaks every
-    detector that does date maths. This picks the date format that parses the most
-    rows, tries it first on each value, and converts unknown dates to NULL. Returns {column: action} for logging.
-    """
-    actions: dict[str, str] = {}
-    quoted_table = _quote_identifier(table)
-    types = {row[0]: str(row[1]).upper() for row in con.execute(f'DESCRIBE {quoted_table}').fetchall()}
-
-    if "Posting date" in types and not types["Posting date"].startswith(("DATE", "TIMESTAMP")):
-        counts = ", ".join("COUNT(try_strptime(raw_date, ?))" for _ in _DATE_FORMATS)
-        total, *matches = con.execute(
-            f"""SELECT COUNT(raw_date), {counts}
-                FROM (SELECT NULLIF(TRIM(CAST("Posting date" AS VARCHAR)), '') AS raw_date
-                      FROM {quoted_table})""",
-            list(_DATE_FORMATS),
-        ).fetchone()
-        best_ok = max(matches)
-        candidates = [fmt for fmt, count in zip(_DATE_FORMATS, matches) if count == best_ok and count]
-        best_fmt = candidates[0] if candidates else None
-        if date_profile is not None:
-            date_profile.update(
-                posting_date_format=best_fmt,
-                posting_date_format_candidates=candidates,
-                posting_date_format_ambiguous=len(candidates) > 1,
-                posting_date_unparsed_count=total - best_ok,
-            )
-        raw_date = 'TRIM(CAST("Posting date" AS VARCHAR))'
-        formats = ([best_fmt] if best_fmt else []) + [fmt for fmt in _DATE_FORMATS if fmt != best_fmt]
-        date_expr = (
-            f"COALESCE(TRY_CAST(try_strptime({raw_date}, {formats}) AS DATE), "
-            f"TRY_CAST({raw_date} AS DATE))"
-        )
-        con.execute(f'ALTER TABLE {quoted_table} ALTER "Posting date" TYPE DATE USING {date_expr}')
-        parsed = con.execute(f'SELECT COUNT("Posting date") FROM {quoted_table}').fetchone()[0]
-        actions["Posting date"] = f"parsed as {best_fmt} ({parsed}/{total} rows, {total - parsed} unparseable)"
-        if date_profile is not None:
-            date_profile["posting_date_unparsed_count"] = total - parsed
-
-    for col in _AMOUNT_COLUMNS:
-        if col in types and not any(t in types[col] for t in ("DOUBLE", "DECIMAL", "FLOAT", "INT", "REAL", "NUMERIC")):
-            con.execute(
-                f'ALTER TABLE {quoted_table} ALTER "{col}" TYPE DOUBLE '
-                f'USING TRY_CAST(REPLACE(REPLACE(TRIM(CAST("{col}" AS VARCHAR)), \',\', \'\'), \'$\', \'\') AS DOUBLE)'
-            )
-            actions[col] = "converted to DOUBLE"
-    return actions
-
-def load_ledger_table(con: Any, path: Path) -> dict[str, Any]:
-    """Load a CSV or gzip ledger under canonical names and retain its source schema."""
-    opener = gzip.open if path.suffix == ".gz" else open
-    with opener(path, "rt", encoding="utf-8-sig", newline="") as stream:
-        reader = csv.reader(stream)
-        for row in reader:
-            mapping = resolve_headers(row, LEDGER_FIELDS)
-            if REQUIRED_LEDGER_FIELDS <= mapping.keys():
-                header_skip = reader.line_num - 1
-                break
-            if reader.line_num >= 32:
-                raise ValueError(f"Unable to resolve required ledger fields: {', '.join(sorted(REQUIRED_LEDGER_FIELDS))}")
-        else:
-            raise ValueError("Ledger has no recognizable header.")
-
-    fields = []
-    types = {}
-    for name in LEDGER_FIELDS:
-        actual = mapping.get(name)
-        source = _quote_identifier(actual) if actual else "NULL::VARCHAR"
-        if actual and name not in {"Debit", "Credit", "Line"}:
-            types[actual] = "VARCHAR"
-        fields.append(f"{source} AS {_quote_identifier(name)}")
-    con.execute(
-        f"CREATE TABLE ledger AS SELECT {', '.join(fields)} "
-        f"FROM read_csv_auto(?, types=?, header=true, skip={header_skip}, sample_size={DUCKDB_CSV_SAMPLE_SIZE})",
-        [str(path), types],
-    )
-    profile = {
-        "resolved_columns": mapping,
-        "missing_columns": sorted(set(LEDGER_FIELDS) - mapping.keys()),
-        "header_preamble_lines": header_skip,
+def _record_tables(records: dict[str, Any]) -> dict[str, tuple[list[str], list[dict[str, Any]]]]:
+    """Select the parsed record tables the scanner joins, with their fixed column lists."""
+    tb_rows: list[dict[str, Any]] = []
+    for period, period_rows in sorted(records["trial_balances"].items()):
+        for r in period_rows:
+            tb_rows.append({"Period": period, **r})
+    return {
+        "staff": (["Person ID", "Employee no", "Name", "Title", "Department", "Site", "Manager"], records["staff"]),
+        "suppliers": (["Supplier ID", "Name", "Category", "City"], records["suppliers"]),
+        "customers": (["Customer ID", "Name", "City"], records["customers"]),
+        "disclosures": (
+            ["Filed on", "Employee", "Supplier", "Supplier ID", "Nature", "employee_name", "person_id"],
+            records["disclosures"],
+        ),
+        "delegations": (
+            ["From", "To", "Valid from", "Valid to", "Scope", "from_name", "from_id", "to_name", "to_id"],
+            records["delegations"],
+        ),
+        "authority_matrix": (["Role", "Title", "Approval limit", "Scope"], records["authority_matrix"]),
+        "access_rights": (["Role", "Title", "Right"], records["access_rights"]),
+        "item_master": (
+            ["Item", "Description", "Unit", "Standard cost", "Stocked at", "Reorder quantity"],
+            records["item_master"],
+        ),
+        "opening_items": (
+            ["Type", "Party", "Document", "Document date", "Amount", "Settled by"],
+            records["opening_items"],
+        ),
+        "tax_filings": ([], records["tax_filings"]),
+        "share_register": ([], records["share_register"]),
+        "chart_of_accounts": ([], records["chart_of_accounts"]),
+        "trial_balance": (
+            ["Period", "Account", "Opening balance", "Debits", "Credits", "Closing balance"],
+            tb_rows,
+        ),
     }
-    profile["type_normalization"] = normalize_ledger_types(con, date_profile=profile)
-    con.execute("CREATE TABLE ledger_input_profile AS SELECT ?::JSON AS profile", [json.dumps(profile)])
-    return profile
 
 
 def read_ledger_profile(con: Any) -> dict[str, Any]:
-    """Read the resolved schema for the case's loaded ledger."""
+    """Return the resolved input schema of the case ledger behind `con`."""
+    profile = getattr(con, "ledger_profile", None)
+    if profile is None and hasattr(con, "_connection"):
+        profile = getattr(con._connection, "ledger_profile", None)
+    if profile:
+        return profile
     return json.loads(con.execute("SELECT profile FROM ledger_input_profile").fetchone()[0])
 
 
-def get_duckdb_connection(dataset: str = "practice") -> duckdb.DuckDBPyConnection:
-    """Return a cached in-memory DuckDB connection loaded with ledger and parsed entity tables."""
+def dataset_ledger_path(dataset: str) -> Path:
+    """Locate the ledger file of a dataset under the raw data directory."""
+    dataset_path = RAW_DATA_DIR / dataset
+    if dataset == "practice" and not dataset_path.is_dir():
+        dataset_path = WORKTREE_PRACTICE_FALLBACK_DIR
+    return find_ledger_path(dataset_path)
+
+
+def get_ledger_connection(dataset: str = "practice") -> ClickHouseConnection:
+    """Return the cached ClickHouse session for a dataset's ledger, records and role functions."""
     with _CACHE_LOCK:
-        cached = _DUCKDB_CACHE.get(dataset)
+        cached = _CONNECTION_CACHE.get(dataset)
         if cached is not None:
             return cached
-
-        dataset_path = RAW_DATA_DIR / dataset
-        if dataset == "practice" and not dataset_path.is_dir():
-            dataset_path = WORKTREE_PRACTICE_FALLBACK_DIR
-        ledger_path = next((dataset_path / name for name in ("ledger.csv.gz", "ledger.csv")
-                            if (dataset_path / name).is_file()), None)
-        if ledger_path is None:
-            raise FileNotFoundError(f"Ledger file not found in {dataset_path}")
-
+        ledger_path = dataset_ledger_path(dataset)
         records = load_records(dataset)
-        con = duckdb.connect(database=":memory:")
-        load_ledger_table(con, ledger_path)
+        con = open_ledger_connection(ledger_path, _record_tables(records))
         resolve_ledger_roles(con, records["chart_of_accounts"])
-
-        _create_string_table(
-            con,
-            "staff",
-            records["staff"],
-            ["Person ID", "Employee no", "Name", "Title", "Department", "Site", "Manager"],
-        )
-        _create_string_table(
-            con,
-            "suppliers",
-            records["suppliers"],
-            ["Supplier ID", "Name", "Category", "City"],
-        )
-        _create_string_table(
-            con,
-            "customers",
-            records["customers"],
-            ["Customer ID", "Name", "City"],
-        )
-        _create_string_table(
-            con,
-            "disclosures",
-            records["disclosures"],
-            ["Filed on", "Employee", "Supplier", "Supplier ID", "Nature", "employee_name", "person_id"],
-        )
-        _create_string_table(
-            con,
-            "delegations",
-            records["delegations"],
-            ["From", "To", "Valid from", "Valid to", "Scope", "from_name", "from_id", "to_name", "to_id"],
-        )
-        _create_string_table(
-            con,
-            "authority_matrix",
-            records["authority_matrix"],
-            ["Role", "Title", "Approval limit", "Scope"],
-        )
-        _create_string_table(
-            con,
-            "access_rights",
-            records["access_rights"],
-            ["Role", "Title", "Right"],
-        )
-        _create_string_table(
-            con,
-            "item_master",
-            records["item_master"],
-            ["Item", "Description", "Unit", "Standard cost", "Stocked at", "Reorder quantity"],
-        )
-        _create_string_table(
-            con,
-            "opening_items",
-            records["opening_items"],
-            ["Type", "Party", "Document", "Document date", "Amount", "Settled by"],
-        )
-        _create_string_table(con, "tax_filings", records["tax_filings"])
-        _create_string_table(con, "share_register", records["share_register"])
-        _create_string_table(con, "chart_of_accounts", records["chart_of_accounts"])
-
-        tb_rows: list[dict[str, Any]] = []
-        for period, period_rows in sorted(records["trial_balances"].items()):
-            for r in period_rows:
-                tb_rows.append({"Period": period, **r})
-        _create_string_table(
-            con,
-            "trial_balance",
-            tb_rows,
-            ["Period", "Account", "Opening balance", "Debits", "Credits", "Closing balance"],
-        )
-
-        con.execute("SET enable_external_access = false")
-        _DUCKDB_CACHE[dataset] = con
+        _CONNECTION_CACHE[dataset] = con
         return con
 
 
@@ -372,14 +223,14 @@ def _try_clickhouse_query(dataset: str, sql: str) -> dict[str, Any] | None:
 
 
 def query_sql(dataset: str, sql: str) -> dict[str, Any]:
-    """Execute a read-only SELECT/WITH SQL query against ClickHouse Cloud or local DuckDB."""
+    """Execute a read-only SELECT/WITH query on the shared ClickHouse tables, else on the case database."""
     validated_sql = _validate_readonly_sql(sql)
 
     ch_res = _try_clickhouse_query(dataset, validated_sql)
     if ch_res is not None:
         return ch_res
 
-    con = get_duckdb_connection(dataset)
+    con = get_ledger_connection(dataset)
     t0 = time.perf_counter()
     cur = con.cursor()
     try:
@@ -395,7 +246,7 @@ def query_sql(dataset: str, sql: str) -> dict[str, Any]:
         for row in raw_rows
     ]
     return {
-        "engine": "duckdb",
+        "engine": "clickhouse-case",
         "latency_ms": latency_ms,
         "columns": columns,
         "rows": rows,

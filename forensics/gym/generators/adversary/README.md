@@ -22,6 +22,6 @@ employee groups out of training. The check covers row-level position, date, memo
 features. It is a screening test, so it cannot establish that every possible classifier fails.
 
 The scan subprocess sees only the ledger and free records. A separate process scores its
-suspect entries and named employees against truth. If DuckDB infers the Practice posting-date
-column as text, `--iso-date-copy` stages an equivalent ISO-date ledger for the unchanged scanner.
+suspect entries and named employees against truth. Use `--iso-date-copy` to stage an equivalent
+ledger with unambiguous ISO posting dates.
 `truth.json` stays outside the scan inputs.

@@ -49,7 +49,7 @@ from forensics.reconcilers import run_reconcilers_with_clears
 from forensics.records_parser import load_records
 from forensics.run_scan import run_zero_pbc_scan
 from forensics.scan_metrics import format_detector_metrics
-from forensics.sql_engine import get_duckdb_connection
+from forensics.sql_engine import get_ledger_connection
 from pbc_ai.final_writer import serialized_final, team_units
 from pbc_ai.accusation_gate import (
     AccusationGateResult,
@@ -218,7 +218,7 @@ def _resolve_dataset_dir(cfg: FinalRunConfig) -> Path:
 
 
 def _resolve_scanner_dataset_key(cfg: FinalRunConfig) -> str:
-    """Return the dataset key accepted by `forensics` loaders (`load_records` / `get_duckdb_connection`)."""
+    """Return the dataset key accepted by `forensics` loaders (`load_records` / `get_ledger_connection`)."""
     if cfg.local_case_dir is not None:
         return str(cfg.local_case_dir.resolve())
     target_dir = (cfg.raw_data_dir / cfg.dataset).resolve()
@@ -667,11 +667,11 @@ def _build_client(
 
 
 def _fetch_ledger_rows(dataset_key: str, entry_numbers: Sequence[str]) -> list[dict[str, Any]]:
-    """Fetch full ledger rows for `entry_numbers` using `get_duckdb_connection(dataset_key)`."""
+    """Fetch full ledger rows for `entry_numbers` using `get_ledger_connection(dataset_key)`."""
     clean_ids = [str(e).strip() for e in entry_numbers if str(e).strip()]
     if not clean_ids:
         return []
-    con = get_duckdb_connection(dataset_key)
+    con = get_ledger_connection(dataset_key)
     placeholders = ", ".join(["?"] * len(clean_ids))
     cur = con.cursor()
     try:
@@ -694,7 +694,7 @@ def _fetch_ledger_rows(dataset_key: str, entry_numbers: Sequence[str]) -> list[d
 def _detect_company_name(dataset_key: str, records: dict[str, Any]) -> str:
     """Resolve the active dataset's company name dynamically from ledger or corporate records."""
     try:
-        con = get_duckdb_connection(dataset_key)
+        con = get_ledger_connection(dataset_key)
         row = con.execute('SELECT "Company" FROM ledger WHERE "Company" IS NOT NULL LIMIT 1').fetchone()
         if row and row[0] and str(row[0]).strip():
             return str(row[0]).strip()
@@ -2024,7 +2024,7 @@ def _validate_entries_in_ledger(dataset_key: str, entry_numbers: Sequence[str]) 
     clean_ids = list(dict.fromkeys(str(e).strip() for e in entry_numbers if str(e).strip()))
     if not clean_ids:
         return []
-    con = get_duckdb_connection(dataset_key)
+    con = get_ledger_connection(dataset_key)
     placeholders = ", ".join(["?"] * len(clean_ids))
     cur = con.cursor()
     try:
@@ -2903,7 +2903,7 @@ def run_investigate_stage(
                     fetch_ledger_rows_fn=lambda txs: _fetch_ledger_rows(scanner_key, txs),
                     pull_one_entry_fn=_pull_one_final_appeal,
                     find_person_payroll_entry_fn=lambda sr: find_person_payroll_entry(
-                        get_duckdb_connection(scanner_key), sr
+                        get_ledger_connection(scanner_key), sr
                     ),
                     person_screen_index=person_screen_index,
                     model_caller=appeal_model_caller,

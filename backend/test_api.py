@@ -27,6 +27,7 @@ from fastapi.testclient import TestClient
 
 from backend import accuse, config, cortea, leads, ledger, main
 from backend.security import sanitize_error_message
+from forensics.tests.ch_ledger import requires_clickhouse
 
 APP_ROOT = Path(__file__).resolve().parent.parent
 NORTHWOOD_ENTRY = "GJ-2025-0033450"
@@ -255,6 +256,7 @@ def test_error_messages_are_redacted() -> None:
 # -------------------------------------------------------------- 4.2 - 4.5 reads
 
 
+@requires_clickhouse
 def test_overview_without_cortea_is_null_not_invented(client: TestClient) -> None:
     body = client.get("/api/datasets/practice/overview").json()
     assert body["dataset"] == "practice"
@@ -264,6 +266,7 @@ def test_overview_without_cortea_is_null_not_invented(client: TestClient) -> Non
     assert client.get("/api/datasets/final/overview").json()["error"] == "dataset_not_loaded"
 
 
+@requires_clickhouse
 def test_overview_with_cortea_uses_live_meter(client: TestClient, fake_cortea: FakeCortea) -> None:
     fake_cortea.claims = [{"accusation_id": "a1", "name": "X Y", "employee_id": "1", "transaction_ids": ["GJ-1"], "correct": None, "inserted_at": "2026-11-28T10:00:00Z"}]
     body = client.get("/api/datasets/practice/overview").json()
@@ -271,6 +274,7 @@ def test_overview_with_cortea_uses_live_meter(client: TestClient, fake_cortea: F
     assert body["claims"][0]["status"] == "recorded" and body["claims"][0]["submitted_at"] == "2026-11-28T10:00:00Z"
 
 
+@requires_clickhouse
 def test_leads_non_empty_stable_ids_and_no_deleted_fields(client: TestClient) -> None:
     res = client.get("/api/datasets/practice/leads")
     assert res.status_code == 200
@@ -288,6 +292,7 @@ def test_leads_non_empty_stable_ids_and_no_deleted_fields(client: TestClient) ->
     assert client.get("/api/datasets/final/leads").status_code == 404
 
 
+@requires_clickhouse
 def test_lead_detail_and_entry_lookup(client: TestClient) -> None:
     detail = _lead_with_entry(client, NORTHWOOD_ENTRY)
     assert len(detail["entries"]) == detail["entry_count"]
@@ -308,10 +313,14 @@ def test_lead_detail_and_entry_lookup(client: TestClient) -> None:
     ("empty", "dataset is empty in ClickHouse"),
     ("timeout", "ClickHouse failed (TimeoutError, connect timeout 15s)"),
 ])
+@requires_clickhouse
 def test_clickhouse_fallback_is_logged(client, monkeypatch, caplog, failure, warning) -> None:
     """Cold connect gets 15 seconds and every drill-down fallback identifies its cause."""
     from evals import clickhouse_ingest
+    from forensics.sql_engine import get_ledger_connection
 
+    # Open the case-database session first; the mock below stands in for the shared-table client only.
+    get_ledger_connection("practice")
     monkeypatch.setattr(ledger, "_ch_client", None)
     connect = Mock()
     monkeypatch.setattr(clickhouse_ingest, "get_clickhouse_client", connect)
@@ -331,12 +340,13 @@ def test_clickhouse_fallback_is_logged(client, monkeypatch, caplog, failure, war
         connect.assert_not_called()
     else:
         connect.assert_called_once_with(connect_timeout=15, send_receive_timeout=config.CLICKHOUSE_QUERY_TIMEOUT_S)
-    assert f"DuckDB fallback for practice ledger: {warning}" in caplog.text
+    assert f"Case database fallback for practice ledger: {warning}" in caplog.text
 
 
 # ------------------------------------------------------------------------ 4.6 PBC
 
 
+@requires_clickhouse
 def test_pbc_rejects_foreign_entry_and_deleted_fields(client: TestClient) -> None:
     lead = _lead_with_entry(client, NORTHWOOD_ENTRY)
     url = "/api/datasets/practice/pbc/request"
@@ -345,12 +355,14 @@ def test_pbc_rejects_foreign_entry_and_deleted_fields(client: TestClient) -> Non
     assert extra.status_code == 422 and extra.json()["errors"][0]["field"] == "confirm_live"
 
 
+@requires_clickhouse
 def test_pbc_without_token_is_pre_dispatch(client: TestClient) -> None:
     lead = _lead_with_entry(client, NORTHWOOD_ENTRY)
     res = client.post("/api/datasets/practice/pbc/request", json={"lead_id": lead["lead_id"], "transaction_id": NORTHWOOD_ENTRY})
     assert res.status_code == 503 and res.json()["error"] == "pre_dispatch_error"
 
 
+@requires_clickhouse
 def test_pbc_cache_hit_replays_free(client: TestClient, cache_root: Path) -> None:
     seed_entry(cache_root, "practice", NORTHWOOD_ENTRY, [("DOC-CH-1", "entry_change_history-33450.csv", "text/csv", CHANGE_HISTORY_CSV)])
     lead = _lead_with_entry(client, NORTHWOOD_ENTRY)
@@ -364,6 +376,7 @@ def test_pbc_cache_hit_replays_free(client: TestClient, cache_root: Path) -> Non
     assert body["lead"]["state"] == "docs_held" and body["lead"]["held_entry_count"] == 1
 
 
+@requires_clickhouse
 def test_pbc_live_pull_uses_cortea_units(client: TestClient, fake_cortea: FakeCortea) -> None:
     lead = _lead_with_entry(client, NORTHWOOD_ENTRY)
     body = client.post("/api/datasets/practice/pbc/request", json={"lead_id": lead["lead_id"], "transaction_id": NORTHWOOD_ENTRY}).json()
@@ -375,6 +388,7 @@ def test_pbc_live_pull_uses_cortea_units(client: TestClient, fake_cortea: FakeCo
     assert sum(1 for c in fake_cortea.calls if c[0] == "pbc") == 1
 
 
+@requires_clickhouse
 def test_pbc_transport_loss_is_delivery_unknown(client: TestClient, fake_cortea: FakeCortea) -> None:
     from pbc_ai.cortea_client import CorteaAPIError, CorteaError
 
@@ -467,6 +481,7 @@ def test_image_and_pdf_views_with_locked_headers(client: TestClient, cache_root:
 # --------------------------------------------------------------------- 4.8 reading
 
 
+@requires_clickhouse
 def test_reading_needs_documents_and_never_guesses(client: TestClient, cache_root: Path) -> None:
     lead = _lead_with_entry(client, NORTHWOOD_ENTRY)
     url = f"/api/datasets/practice/leads/{lead['lead_id']}/reading"
@@ -477,6 +492,7 @@ def test_reading_needs_documents_and_never_guesses(client: TestClient, cache_roo
     assert client.post(url, json={"force": True, "extra": 1}).status_code == 422
 
 
+@requires_clickhouse
 def test_reading_from_model_cache_runs_nine_checks(client: TestClient, cache_root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from evals import reading_eval as rx
 
@@ -567,6 +583,7 @@ def test_start_2fa_factor_one_and_locks(client: TestClient, monkeypatch: pytest.
     assert client.post(url, json={"operator_passphrase": "correct horse", "drafts": [_draft()] * 11}).status_code == 422
 
 
+@requires_clickhouse
 def test_start_2fa_validates_every_draft(client: TestClient, cache_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("OPERATOR_PASSPHRASE", "pp")
     seed_entry(cache_root, "practice", NORTHWOOD_ENTRY, [("DOC-CSV", "c.csv", "text/csv", CHANGE_HISTORY_CSV)])
@@ -597,6 +614,7 @@ def _start(client: TestClient, capsys: pytest.CaptureFixture[str], drafts: list[
     return res.json(), code
 
 
+@requires_clickhouse
 def test_sandbox_2fa_never_returns_code_and_submits_nothing_without_token(
     client: TestClient, cache_root: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -614,6 +632,7 @@ def test_sandbox_2fa_never_returns_code_and_submits_nothing_without_token(
     assert client.post(url, json={"request_id": "req_nope", "code": "123456"}).status_code == 404
 
 
+@requires_clickhouse
 def test_confirm_submits_frozen_batch_and_halts_on_unknown_delivery(
     client: TestClient, cache_root: Path, fake_cortea: FakeCortea, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -640,6 +659,7 @@ def test_confirm_submits_frozen_batch_and_halts_on_unknown_delivery(
     assert [c[1] for c in fake_cortea.calls if c[0] == "accuse"] == ["685615", "612422", "269308"]
 
 
+@requires_clickhouse
 def test_accusations_live_or_honest_503(client: TestClient, cache_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     res = client.get("/api/datasets/practice/accusations")
     assert res.status_code == 503 and res.json()["error"] == "cortea_unavailable"

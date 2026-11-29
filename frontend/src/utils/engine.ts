@@ -1,6 +1,6 @@
 /**
- * Names the ledger engine from `/api/health` so the UI never claims ClickHouse when the
- * backend answered from its local DuckDB fallback (`engine.location === "unknown"`).
+ * Names the ClickHouse location from `/api/health`. The UI uses the "local ledger"
+ * label while the server location is unknown.
  */
 import type { Loadable } from "../state/loadable";
 import type { HealthResponse } from "../types/contract";

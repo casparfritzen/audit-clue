@@ -70,7 +70,7 @@ from forensics.case_policy import resolve_case_policies
 from forensics.pull_evidence import evidence_target
 from forensics.ledger_roles import read_ledger_role_conflicts, read_ledger_roles
 from forensics.scan_metrics import DetectorRows, ap_input_rows
-from forensics.sql_engine import get_duckdb_connection, read_ledger_profile
+from forensics.sql_engine import get_ledger_connection, read_ledger_profile
 
 _AFFIX_PREFIX_RE = re.compile(r"^(?:A|R|CR|DUP|REV|COPY)-", flags=re.IGNORECASE)
 _AFFIX_SUFFIX_RE = re.compile(r"(?:-[A0-9]|/[0-9]+|R)$", flags=re.IGNORECASE)
@@ -492,7 +492,7 @@ class _AuditContext:
 def _build_context(dataset: str) -> tuple[_AuditContext, Any]:
     """Load corporate records and ledger summary metadata into an _AuditContext."""
     records = load_records(dataset)
-    con = get_duckdb_connection(dataset)
+    con = get_ledger_connection(dataset)
     cur = con.cursor()
 
     totals = cur.execute(
@@ -519,7 +519,7 @@ def _build_context(dataset: str) -> tuple[_AuditContext, Any]:
         """
         SELECT DISTINCT "Entry number", "Posting date"
         FROM ledger
-        WHERE lower(COALESCE(Memo, '')) LIKE 'opening balance%'
+        WHERE lowerUTF8(COALESCE(Memo, '')) LIKE 'opening balance%'
         ORDER BY 1, 2
         """
     ).fetchall()
@@ -1548,8 +1548,8 @@ def _detect_wires_delegations_and_sod(ctx: _AuditContext, cur: Any) -> tuple[lis
         WHERE ("Document number" ILIKE 'WIRE-%' OR Memo ILIKE 'Wire payment%')
            OR (journal_is(Source, 'bank') AND regexp_matches(Memo, '(?i)^(?:guarantee|bank transfer|manual remittance)\\b'))
         GROUP BY 1, 2, 3
-        HAVING bool_or(account_is(Account, 'cash') AND COALESCE(Credit, 0) > 0)
-            OR bool_or(journal_is(Source, 'general'))
+        HAVING max(account_is(Account, 'cash') AND COALESCE(Credit, 0) > 0)
+            OR max(journal_is(Source, 'general'))
         ORDER BY 1, 2, 3
         """
     ).fetchall()
@@ -2045,7 +2045,7 @@ def _detect_revenue_cutoff_and_billing_holds(ctx: _AuditContext, cur: Any) -> tu
         ),
         sh AS (
             SELECT
-                UNNEST(regexp_extract_all(UPPER(Memo), '\\bFOR\\s+([^\\s,;]+)', 1)) AS inv_no,
+                arrayJoin(extractAll(upperUTF8(COALESCE(Memo, '')), '\\bFOR\\s+([^\\s,;]+)')) AS inv_no,
                 MIN("Posting date") AS ship_dt
             FROM ledger
             WHERE journal_is(Source, 'inventory') AND regexp_matches(Memo, '(?i)for\\s+[^\\s,;]+')
@@ -2054,7 +2054,7 @@ def _detect_revenue_cutoff_and_billing_holds(ctx: _AuditContext, cur: Any) -> tu
         SELECT
             s.entry_no, s.inv_dt, sh.ship_dt, s.doc_no, s.cust, s.rep_no, s.net_rev, s.prep, s.prep_id
         FROM s
-        LEFT JOIN sh ON UPPER(s.doc_no) = sh.inv_no
+        LEFT JOIN sh ON upperUTF8(s.doc_no) = sh.inv_no
         ORDER BY s.inv_dt DESC, s.net_rev DESC, s.entry_no ASC
         """,
         [ctx.cutoff_window_start, ctx.fiscal_year_end],
@@ -2923,7 +2923,7 @@ def _detect_inventory_shrinkage(ctx: _AuditContext, cur: Any) -> list[_Candidate
             WHERE account_is(Account, 'inventory_adjustment')
                OR (journal_is(Source, 'inventory') AND Preparer != 'SYSTEM'
                    AND account_is(Account, 'inventory'))
-            QUALIFY variance_side OR NOT bool_or(variance_side) OVER (PARTITION BY "Entry number")
+            QUALIFY variance_side OR NOT max(variance_side) OVER (PARTITION BY "Entry number")
         )
         SELECT "Entry number", "Posting date", "Document number", Memo, Memo AS site_text,
                ROUND(SUM((COALESCE(Debit, 0) - COALESCE(Credit, 0))
@@ -3060,7 +3060,7 @@ def _detect_improper_capitalization(ctx: _AuditContext, cur: Any) -> list[_Candi
         FROM ledger
         WHERE (account_is(Account, 'fixed_assets') OR account_is(Account, 'buildings') OR account_is(Account, 'land'))
           AND COALESCE(Debit, 0) > 0
-          AND lower(COALESCE(Memo, '')) NOT LIKE 'opening balance%'
+          AND lowerUTF8(COALESCE(Memo, '')) NOT LIKE 'opening balance%'
         ORDER BY amt DESC, "Entry number" ASC
         """
     ).fetchall()
@@ -3334,7 +3334,7 @@ def _detect_round_tripping_and_covenants(ctx: _AuditContext, cur: Any) -> list[_
         )
         SELECT a.entry_no, a.dt, a.memo, a.amt, a.prep, a.prep_id, a.app, a.app_id
         FROM acc a LEFT JOIN rev r ON a.entry_no = r.orig_entry
-        WHERE r.orig_entry IS NULL AND strftime(a.dt, '%Y-%m') < '{max_ym}'
+        WHERE r.orig_entry IS NULL AND formatDateTime(a.dt, '%Y-%m') < '{max_ym}'
         ORDER BY a.amt DESC, a.entry_no ASC
         """
     ).fetchall()

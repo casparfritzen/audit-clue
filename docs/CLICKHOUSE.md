@@ -23,15 +23,15 @@ All queries are parameterized, exclude `holdout` truth unless `--final-check` is
 - `gate_blocks` (47.5 ms): `0 rows` (counts blocked leads by `gate_rule` and truth accuracy)
 - `compare --a L1 --b L2` (43.2 ms): side-by-side label totals, precision/recall, units, and avg runtime
 
-## Scanner Backend (`use_clickhouse=True`) & 1M-Row Timings
-`forensics.store.scan_backend.run_scan_aggregations(dataset, use_clickhouse=True)` runs three heavy aggregations in ClickHouse SQL without replacing DuckDB. On Practice (`107,930` rows), all three matched DuckDB identically (`10/10` duplicate-payment vendors, `2/2` post-termination payroll employees, `5/5` over-limit approvers, `1/1` wire approver):
+## Scanner Backend (`use_store=True`) & 1M-Row Timings
+`forensics.store.scan_backend.run_scan_aggregations(dataset, use_store=True)` runs three aggregations on the shared `audit_clue.ledger` table. These timings are for those aggregations. The full scanner uses the per-case ClickHouse database through `forensics/ch_engine.py`.
 
-| Aggregation | Practice CH (108k) | Practice DuckDB | Scale10 CH (1.08M) |
-|---|---:|---:|---:|
-| `duplicate_vendor_payments` | 730.1 ms | 51.4 ms | 2,732.6 ms (100 vendors) |
-| `payroll_after_final_pay` | 60.3 ms | 15.1 ms | 170.8 ms (20 employees) |
-| `approver_over_authority_limit` | 189.8 ms | 25.5 ms | 252.5 ms (50 approvers) |
-| **Total (3 aggregations)** | **980.2 ms** | **92.0 ms** | **3,155.9 ms (3.16 s)** |
+| Aggregation | Practice (108k) | Scale10 (1.08M) |
+|---|---:|---:|
+| `duplicate_vendor_payments` | 730.1 ms | 2,732.6 ms (100 vendors) |
+| `payroll_after_final_pay` | 60.3 ms | 170.8 ms (20 employees) |
+| `approver_over_authority_limit` | 189.8 ms | 252.5 ms (50 approvers) |
+| **Total (3 aggregations)** | **980.2 ms** | **3,155.9 ms (3.16 s)** |
 
 ## Sunday 09:00 Final Load (Exact Commands)
 ```bash

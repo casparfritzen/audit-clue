@@ -12,13 +12,11 @@ import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 
-import duckdb
-
 # Allow the documented standalone invocation to load the original core case renderer.
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+from forensics.ch_engine import open_ledger_connection, read_ledger_file
 from forensics.ledger_roles import resolve_ledger_roles
 from forensics.records_parser import read_case_records
-from forensics.sql_engine import load_ledger_table
 
 SEED = 73419
 ENTRY_LIMIT = 3500
@@ -53,21 +51,25 @@ def ledger(path):
         for row in records["tables"].get(name, ())
     ]
     entries = {}
-    with duckdb.connect() as con:
-        load_ledger_table(con, path / "ledger.csv.gz")
+    ledger_path = path / "ledger.csv.gz"
+    con = open_ledger_connection(ledger_path)
+    try:
         roles = resolve_ledger_roles(con, chart)
-        cursor = con.execute("""
-            SELECT "Entry number", "Posting date", Source, Account, Debit,
-                   Memo, "Document number", "Preparer ID", "Approver ID"
-            FROM ledger WHERE "Entry number" IS NOT NULL ORDER BY rowid
-        """)
-        headers = [column[0] for column in cursor.description]
-        while rows := cursor.fetchmany(8192):
-            for key, *values in rows:
-                if key not in entries:
-                    entries[key] = [dict(zip(headers[1:], values)), [], 0.0]
-                entries[key][1].append(values[2] or "")
-                entries[key][2] += float(values[3] or 0)
+    finally:
+        con.close()
+    # Rows come from the file in Python so they keep physical posting order.
+    columns, rows, _ = read_ledger_file(ledger_path)
+    headers = ["Entry number", "Posting date", "Source", "Account", "Debit",
+               "Memo", "Document number", "Preparer ID", "Approver ID"]
+    picks = [columns.index(name) for name in headers]
+    for row in rows:
+        key, *values = (row[i] for i in picks)
+        if key is None:
+            continue
+        if key not in entries:
+            entries[key] = [dict(zip(headers[1:], values)), [], 0.0]
+        entries[key][1].append(values[2] or "")
+        entries[key][2] += float(values[3] or 0)
 
     by_journal = defaultdict(list)
     for role, names in roles["journal"].items():

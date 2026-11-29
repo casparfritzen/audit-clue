@@ -206,8 +206,8 @@ body {
   margin: 0;
   overflow: hidden;
   font-family: var(--font-sans);
-  font-size: 12.5px;
-  line-height: 1.42;
+  font-size: 14.5px;
+  line-height: 1.45;
   background-color: var(--color-canvas);
   color: var(--color-ink);
   -webkit-font-smoothing: antialiased;
@@ -231,7 +231,7 @@ textarea::placeholder {
 /* Entry numbers, document IDs, employee IDs and amounts. */
 .mono-id {
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: 13px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -304,7 +304,7 @@ mark.quote-mark-inline[data-active="true"] {
 .workbench-shell {
   display: grid;
   height: 100dvh;
-  min-height: 540px;
+  min-height: 620px;
   grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
 }
 

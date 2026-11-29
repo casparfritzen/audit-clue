@@ -2,6 +2,7 @@
 import { ApiError, TransportError } from "../api/client";
 import { uploadIntakeDocument, type IntakeDocument, type IntakeDocumentType } from "../api/intake";
 import { CONNECTED_INTAKE } from "../config";
+import { archiveMembers, expandArchiveMember } from "../utils/zipArchive";
 
 export { supportsConnectedIntake } from "../api/intake";
 export const EVIDENCE_ROLES = {
@@ -76,6 +77,7 @@ const ROLE_PATTERNS: ReadonlyArray<readonly [EvidenceRole, RegExp]> = [
   ["item", /\b(?:item master|inventory|sku)\b/],
   ["opening", /\bopening\b/],
   ["trial", /\b(?:trial balance|tb)\b/],
+  ["record", /\brecords?\b/],
 ];
 
 /** Ledger fields the operator confirms before opening a case, with header aliases for suggestions. */
@@ -97,16 +99,24 @@ function entryColumns(headers: readonly string[]): number[] {
 }
 
 export const EVIDENCE_ACCEPT = ".csv,.xlsx,.gz,.pdf,.jpg,.jpeg,.png,.eml,.html,.htm,.txt" + (CONNECTED_INTAKE ? ",.json" : "");
+/** File picker filter for case bundles: evidence formats plus ZIP bundles that expand into them. */
+export const CASE_UPLOAD_ACCEPT = `${EVIDENCE_ACCEPT},.zip`;
 export const MAX_EVIDENCE_FILE_BYTES = 64 * 1024 * 1024;
 export const MAX_CASE_FILES = 100;
 export const MAX_CASE_BYTES = 256 * 1024 * 1024;
-const MAX_DECOMPRESSED_BYTES = 192 * 1024 * 1024;
+/**
+ * Bounds CPU time on a streamed table, not memory: parseCsv keeps only headers, a preview and
+ * entry-number sets. The Practice ledger expands from 27 MB to 256 MB, so 192 MB rejected it.
+ */
+const MAX_DECOMPRESSED_BYTES = 1024 * 1024 * 1024;
 const MAX_TEXT_BYTES = 512 * 1024;
 const PREVIEW_ROWS = 16;
 const PREVIEW_CELL_LENGTH = 768;
 const MAX_COLUMNS = 256;
 const MAX_CELL_LENGTH = 128 * 1024;
 const MAX_DISTINCT_VALUES = 2_000_000;
+const MAX_RECORD_NOTES = 32;
+const PDF_PARSER = "PDF text layer";
 
 type Extracted = Pick<ImportedEvidence, "status" | "fields" | "detail" | "source" | "parser" | "distinctValues">;
 
@@ -144,6 +154,63 @@ export function validateEvidence(file: File): string | null {
   return null;
 }
 
+const ARCHIVE_MEDIA_TYPES: Readonly<Record<string, string>> = {
+  csv: "text/csv", gz: "application/gzip", pdf: "application/pdf", jpg: "image/jpeg", jpeg: "image/jpeg",
+  png: "image/png", eml: "message/rfc822", html: "text/html", htm: "text/html", txt: "text/plain",
+  json: "application/json", xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+};
+
+/** Skips folder entries and operating-system metadata that archive tools add. */
+function isArchiveNoise(path: string): boolean {
+  return path.endsWith("/") || path.startsWith("__MACOSX/") || path.split("/").some((part) => part.startsWith("."));
+}
+
+/**
+ * Replaces each ZIP bundle with its member files so every member is validated, classified and
+ * extracted like a file added on its own. Members keep their folder in a path-free name
+ * (`records.zip` › `company/staff-directory.csv` becomes `records_company_staff-directory.csv`)
+ * because the connected intake API rejects filenames with a path.
+ */
+export async function expandCaseUploads(selected: readonly File[]): Promise<{ files: File[]; errors: string[] }> {
+  const files: File[] = [];
+  const errors: string[] = [];
+  for (const file of selected) {
+    if (evidenceExtension(file.name) !== "zip") {
+      files.push(file);
+      continue;
+    }
+    try {
+      if (file.size > MAX_EVIDENCE_FILE_BYTES) throw new Error("File exceeds 64 MB");
+      if (typeof DecompressionStream !== "function") throw new Error("This browser cannot decompress ZIP files");
+      const bytes = await file.arrayBuffer();
+      const members = archiveMembers(bytes, {
+        label: "ZIP",
+        maxMembers: MAX_CASE_FILES * 2,
+        maxMemberBytes: MAX_EVIDENCE_FILE_BYTES,
+        maxExpandedBytes: MAX_CASE_BYTES,
+        limitMessage: "Archive exceeds 64 MB per file or 256 MB expanded",
+      }).filter(({ path }) => !isArchiveNoise(path));
+      const stem = file.name.replace(/\.zip$/i, "").replace(/[^a-z\d_.-]+/gi, "-");
+      let added = 0;
+      for (const member of members) {
+        const name = `${stem}_${member.path.replace(/\//g, "_")}`;
+        const ext = evidenceExtension(member.path);
+        if (!(ext in ARCHIVE_MEDIA_TYPES) || (ext === "json" && !CONNECTED_INTAKE)) {
+          errors.push(`${name} · Unsupported format`);
+          continue;
+        }
+        const data = await expandArchiveMember(bytes, member, "ZIP");
+        files.push(new File([data], name, { type: ARCHIVE_MEDIA_TYPES[ext], lastModified: file.lastModified }));
+        added += 1;
+      }
+      if (added === 0) errors.push(`${file.name} · No supported files in the archive`);
+    } catch (error) {
+      errors.push(`${file.name} · ${error instanceof Error ? error.message : "The browser could not read this archive"}`);
+    }
+  }
+  return { files, errors };
+}
+
 /** Formats the original file size in a compact label. */
 export function evidenceSize(bytes: number): string {
   if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
@@ -164,6 +231,15 @@ async function parseCsv(stream: ReadableStream<Uint8Array>, parser: string, ledg
   let state: "plain" | "quoted" | "closed" = "plain";
   let sawCr = false;
   const distinct = new Map<number, Set<string>>();
+  // Record exports (records.zip) wrap the table in "label,value" lines: a block that starts with
+  // "Record,<title>" before the header, and optional totals after the last row.
+  const notes: EvidenceField[] = [];
+  let section: "start" | "preamble" | "header" | "table" | "footer" = "start";
+
+  /** Keeps one record-export label and value as an extracted field. */
+  function addNote([label, value]: string[]) {
+    if (notes.length < MAX_RECORD_NOTES) notes.push({ label: label.trim().slice(0, PREVIEW_CELL_LENGTH), value: value.trim().slice(0, PREVIEW_CELL_LENGTH) });
+  }
 
   /** Finishes one column, with hard bounds on both memory and preview text. */
   function finishCell() {
@@ -173,25 +249,38 @@ async function parseCsv(stream: ReadableStream<Uint8Array>, parser: string, ledg
     state = "plain";
   }
 
-  /** Finishes one record, retaining only the original headers and a small preview. */
+  /** Finishes one record, retaining only the original headers, record-export notes and a small preview. */
   function finishRow() {
     finishCell();
-    if (row.length === 1 && row[0].trim() === "") {
-      row = [];
+    const current = row;
+    row = [];
+    if (current.length === 1 && current[0].trim() === "") {
+      if (section === "preamble") section = "header";
+      return;
+    }
+    if (section === "start" && !ledger && current.length === 2 && current[0].trim() === "Record") section = "preamble";
+    if (section === "preamble" && current.length === 2) {
+      addNote(current);
       return;
     }
     if (!headers) {
-      headers = row.map((column) => column.trim().slice(0, PREVIEW_CELL_LENGTH));
+      headers = current.map((column) => column.trim().slice(0, PREVIEW_CELL_LENGTH));
       if (ledger) for (const index of entryColumns(headers)) distinct.set(index, new Set());
-    } else {
-      if (row.length !== headers.length) throw new Error("A table row has a different number of columns from the header");
-      lines += 1;
-      for (const [index, values] of distinct) {
-        if (values.size < MAX_DISTINCT_VALUES) values.add(row[index].trim());
-      }
-      if (preview.length < PREVIEW_ROWS) preview.push(row.map((value) => value.slice(0, PREVIEW_CELL_LENGTH)));
+      if (section !== "start") section = "table";
+      return;
     }
-    row = [];
+    if (section === "table" && current.length === 2 && headers.length !== 2) section = "footer";
+    if (section === "footer") {
+      if (current.length !== 2) throw new Error("A table row follows the record totals");
+      addNote(current);
+      return;
+    }
+    if (current.length !== headers.length) throw new Error("A table row has a different number of columns from the header");
+    lines += 1;
+    for (const [index, values] of distinct) {
+      if (values.size < MAX_DISTINCT_VALUES) values.add(current[index].trim());
+    }
+    if (preview.length < PREVIEW_ROWS) preview.push(current.map((value) => value.slice(0, PREVIEW_CELL_LENGTH)));
   }
 
   /** Advances the CSV parser across chunk boundaries and quoted line breaks. */
@@ -230,7 +319,7 @@ async function parseCsv(stream: ReadableStream<Uint8Array>, parser: string, ledg
       const { done, value } = await reader.read();
       if (done) break;
       bytes += value.byteLength;
-      if (bytes > MAX_DECOMPRESSED_BYTES) throw new Error("Expanded table exceeds 192 MB");
+      if (bytes > MAX_DECOMPRESSED_BYTES) throw new Error("Expanded table exceeds 1 GB");
       consume(decoder.decode(value, { stream: true }));
     }
     consume(decoder.decode());
@@ -250,9 +339,9 @@ async function parseCsv(stream: ReadableStream<Uint8Array>, parser: string, ledg
   return {
     status: "extracted",
     detail: `${number.format(lines)} ${rowNoun(lines, ledger)} · ${columns.length} ${columns.length === 1 ? "column" : "columns"}`,
-    fields: [{ label: "Rows", value: String(lines) }, { label: "Columns", value: String(columns.length) }],
+    fields: [{ label: "Rows", value: String(lines) }, { label: "Columns", value: String(columns.length) }, ...notes],
     source: { kind: "table", headers: columns, rows: preview },
-    parser,
+    parser: notes.length ? `${parser} · record export` : parser,
     distinctValues: distinctCounts(distinct),
   };
 }
@@ -308,9 +397,11 @@ function indexEvidence(evidence: ImportedEvidence): string {
     ? [...document.fields, ...document.transactions.flatMap((row) => row.fields)]
         .flatMap(({ citation, value }) => citation ? [citation.text, String(value ?? "")] : [])
     : [];
+  const pdfText = evidence.parser === PDF_PARSER && evidence.source?.kind === "text" ? [evidence.source.text] : [];
   return [
     ...evidence.fields.map(({ label, value }) => `${label} ${value}`),
     ...citations,
+    ...pdfText,
   ].map(normalizeEvidenceSearch).filter(Boolean).join("\n");
 }
 
@@ -362,6 +453,24 @@ async function readAndExtract(
       return { ...base, ...await parseCsv(stream, "Gzip and CSV parser", ledger) };
     }
     if (/^(eml|html|htm|txt|json)$/.test(ext)) return { ...base, ...await readText(file, ext) };
+    if (ext === "pdf") {
+      const { readPdfText } = await import("../utils/readPdfText");
+      const pdf = await readPdfText(file);
+      const pages = `${pdf.pages} ${pdf.pages === 1 ? "page" : "pages"}`;
+      if (!pdf.text) {
+        return {
+          ...base, status: "unprocessed", fields: [{ label: "Pages", value: String(pdf.pages) }],
+          detail: `${pages} · no text layer (scanned)`, parser: PDF_PARSER, source: { kind: "file" },
+        };
+      }
+      return {
+        ...base, status: "extracted",
+        fields: [{ label: "Pages", value: String(pdf.pages) }, { label: "Characters", value: String(pdf.text.length) }],
+        detail: pdf.truncated ? `${pages} · text from first ${pdf.pagesRead}` : `${pages} · text extracted`,
+        parser: PDF_PARSER,
+        source: { kind: "text", text: pdf.text },
+      };
+    }
     if (ext === "xlsx") {
       const { readWorkbook } = await import("../utils/readWorkbook");
       const rows = await readWorkbook(file);
@@ -389,7 +498,7 @@ async function readAndExtract(
       ...base,
       status: "unprocessed",
       fields: [],
-      detail: ext === "pdf" ? "PDF retained as source · text extraction unavailable" : "Image retained as source · OCR unavailable",
+      detail: "Image stored · text not extracted",
       parser: null,
       source: { kind: "file" },
     };

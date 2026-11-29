@@ -5,6 +5,7 @@
  * - It never invents documents, unit counts or accusation receipts. A timeout on a metered or
  *   write call raises `DeliveryUnknownError` so the UI asks the operator to reconcile.
  * - Contract methods call only the routes listed in section 4, plus the hosted War-Room's live SMS batch sign-off.
+ *   `api/evidenceActions.ts` adds the Evidence library's re-extract, new version and download routes.
  *   The private intake client shares the transport.
  * - The dev mock adapter loads only inside `vite dev` with `VITE_MOCK=1`. The guarded dynamic
  *   import is dead code in `vite build`, so no fixture reaches `dist/`.
@@ -34,6 +35,9 @@ import type { Transport, TransportRequest } from "./transport";
 const HOSTED_BATCH_PATH = "/api/datasets/final/sms/batch";
 const HOSTED_BATCH_START = `${HOSTED_BATCH_PATH}/start`;
 const HOSTED_BATCH_CONFIRM = `${HOSTED_BATCH_PATH}/confirm`;
+/** Evidence library writes the War-Room gateway allowlists: re-extract and new version (0 PBC units). */
+const HOSTED_EVIDENCE_WRITE =
+  /^\/api\/datasets\/final\/evidence\/(?:held\/[A-Za-z0-9][A-Za-z0-9._-]{0,127}|released\/[a-f0-9]{24})\/(?:re-extract|versions)$/;
 
 /** Server answered with a non-2xx status. `code` is the contract error code when present. */
 export class ApiError extends Error {
@@ -83,7 +87,8 @@ function asArray<T>(value: unknown): T[] {
 /** Real transport: `fetch` with an abort timeout. Bodies are parsed as JSON when possible. */
 export const fetchTransport: Transport = async ({ method, path, body, timeoutMs }) => {
   const hostedBatchPost = method === "POST" && (path === HOSTED_BATCH_START || path === HOSTED_BATCH_CONFIRM);
-  if (HOSTED_WORKBENCH && method !== "GET" && !path.endsWith("/reading") && !hostedBatchPost) {
+  const hostedEvidencePost = method === "POST" && HOSTED_EVIDENCE_WRITE.test(path.split("?", 1)[0]);
+  if (HOSTED_WORKBENCH && method !== "GET" && !path.endsWith("/reading") && !hostedBatchPost && !hostedEvidencePost) {
     return { status: 405, body: { error: "This action is locked in the hosted Workbench" } };
   }
   const raw = body instanceof Blob ? body : undefined;
@@ -191,7 +196,8 @@ export function extractFieldErrors(body: unknown): DraftFieldError[] {
   return [];
 }
 
-async function request<T>(req: TransportRequest): Promise<T> {
+/** Sends one JSON request through the selected transport; non-2xx answers raise `ApiError`. */
+export async function request<T>(req: TransportRequest): Promise<T> {
   const transport = await getTransport();
   const response = await transport(req);
   if (response.status < 200 || response.status >= 300) {

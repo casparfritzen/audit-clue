@@ -886,13 +886,13 @@ def find_person_payroll_entry(con: Any, staff_row: dict[str, Any]) -> str | None
         patterns.append(f"%{name}%")
     if not patterns:
         return None
-    clauses = " OR ".join(['lower("Memo") LIKE ?'] * len(patterns))
+    clauses = " OR ".join(['lowerUTF8("Memo") LIKE ?'] * len(patterns))
     try:
         cur = con.cursor()
         try:
             cur.execute(
                 f'SELECT "Entry number" FROM ledger '
-                f'WHERE lower("Source") LIKE \'%payroll%\' AND ({clauses}) '
+                f'WHERE lowerUTF8("Source") LIKE \'%payroll%\' AND ({clauses}) '
                 f'ORDER BY "Posting date" DESC LIMIT 1',
                 patterns,
             )
@@ -3663,7 +3663,7 @@ def apply_appeal_court(
             units_spent=0,
         )
 
-    # Fetch ledger rows for ALL entries of this lead (zero PBC cost, pure local DuckDB lookup)
+    # Fetch ledger rows for ALL entries of this lead (zero PBC cost, ClickHouse case-database lookup)
     all_lead_tx = list(
         dict.fromkeys(
             [

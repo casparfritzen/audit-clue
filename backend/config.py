@@ -35,7 +35,7 @@ ERROR_MESSAGE_MAX_CHARS = 240
 # Cortea read cache (usage + standing claims); keeps GET /leads and /overview off the rate limit.
 CORTEA_READ_TTL_SECONDS = 10.0
 
-# Allow a cold ClickHouse connection to come up before falling back to DuckDB.
+# Allow a cold ClickHouse connection to come up before falling back to the case database.
 CLICKHOUSE_CONNECT_TIMEOUT_S = 15
 CLICKHOUSE_QUERY_TIMEOUT_S = 10
 

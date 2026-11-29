@@ -41,6 +41,7 @@ export const TIMEOUTS_MS = {
   pbcRequest: 90_000,
   reading: 120_000,
   intake: 210_000,
+  reextract: 120_000,
   start2fa: 30_000,
   confirm: 90_000,
 } as const;

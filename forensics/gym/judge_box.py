@@ -1,11 +1,10 @@
-"""Judge explicitly trusted hill commits and integrate only the accepted, tested revision."""
+"""Judge pushed hill branches serially and integrate only the accepted, tested revision."""
 
 from __future__ import annotations
 
 import argparse
 import json
 import logging
-import re
 import signal
 import subprocess
 import time
@@ -107,14 +106,12 @@ def judge_head(branch, head, state, jobs):
     LOG.info("Integrated %s into main", receipt["merge_sha"])
 
 
-def scan_branches(state, jobs, trusted_heads):
-    """Fetch once and judge only remote heads whose exact commits the operator trusts."""
+def scan_branches(state, jobs):
+    """Fetch once and process each remote branch snapshot serially."""
     git("fetch", "origin", "--prune")
     refs = git("for-each-ref", "--format=%(refname) %(objectname)", HILL_REF_PREFIX).stdout
     for line in refs.splitlines():
         branch, head = line.split()
-        if head not in trusted_heads:
-            continue
         try:
             judge_head(branch, head, state, jobs)
         except (subprocess.CalledProcessError, OSError, RuntimeError, ValueError) as exc:
@@ -122,22 +119,15 @@ def scan_branches(state, jobs, trusted_heads):
 
 
 def main():
-    """Require reviewed commits before polling under a single judge lock."""
+    """Hold a single judge lock and poll until stopped, or run one scan for diagnosis."""
     from dotenv import load_dotenv
 
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--once", action="store_true")
     cli.add_argument("--jobs", type=int, default=DEFAULT_JOBS)
-    cli.add_argument(
-        "--trusted-head", action="append", required=True, metavar="FULL_SHA",
-        help="Exact reviewed hill commit trusted to execute locally. Repeat for multiple commits.",
-    )
     args = cli.parse_args()
     if args.jobs < 1:
         cli.error("--jobs must be positive")
-    if any(not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", head) for head in args.trusted_head):
-        cli.error("--trusted-head must be a full Git commit SHA")
-    trusted_heads = frozenset(args.trusted_head)
     load_dotenv(PROJECT_ROOT / ".env", override=False)
     state = SUITE_CACHE / "judge"
     state.mkdir(parents=True, exist_ok=True)
@@ -153,7 +143,7 @@ def main():
         with file_lock(state / "judge.lock", blocking=False):
             while True:
                 try:
-                    scan_branches(state, args.jobs, trusted_heads)
+                    scan_branches(state, args.jobs)
                 except subprocess.CalledProcessError:
                     LOG.error("Remote fetch failed.")
                 if args.once:

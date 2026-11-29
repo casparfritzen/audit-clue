@@ -37,9 +37,6 @@ DEFAULT_SCALE_SEED = 2026
 SCALE_TARGET_SECONDS = 60.0
 SCALE_TARGET_MEMORY_GB = 8.0
 
-# DuckDB CSV ingestion settings
-DUCKDB_CSV_SAMPLE_SIZE = 20000
-
 # === Reconciler Thresholds & Constants (records reconcilers) ===
 # Dollar tolerance for matching scheduled rent, loan, tax, and insurance postings
 RECONCILER_SCHEDULE_TOLERANCE = 0.05

@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import type { IntakeDocumentType } from "../../api/intake";
 import { CONNECTED_INTAKE } from "../../config";
 import {
-  classifyEvidence, extractEvidence, MAX_CASE_BYTES, MAX_CASE_FILES, validateEvidence,
+  classifyEvidence, expandCaseUploads, extractEvidence, MAX_CASE_BYTES, MAX_CASE_FILES, validateEvidence,
   type EvidenceRole, type ImportedCase, type ImportedEvidence, type PendingEvidence,
 } from "../../state/caseIntake";
 import { CaseDetailsStep, type CaseDetailsValue } from "./CaseDetailsStep";
@@ -88,10 +88,11 @@ export function NewCase({ visible, onLeave, onExtractionReady, onCancel, onCompl
 
   useEffect(() => () => { run.current += 1; }, []);
 
-  /** Appends distinct, supported files without reading them until extraction begins. */
-  function addFiles(incoming: readonly File[]) {
+  /** Appends distinct, supported files, expanding ZIP bundles first; other files are read only at extraction. */
+  async function addFiles(selected: readonly File[]) {
+    const { files: incoming, errors: archiveErrors } = await expandCaseUploads(selected);
     const accepted = [...files];
-    const errors = new Set<string>();
+    const errors = new Set<string>(archiveErrors);
     let size = accepted.reduce((bytes, { file }) => bytes + file.size, 0);
     for (const file of incoming) {
       const invalid = validateEvidence(file);
@@ -227,7 +228,7 @@ export function NewCase({ visible, onLeave, onExtractionReady, onCancel, onCompl
         event.preventDefault();
         dragDepth.current = 0;
         setDragging(false);
-        if (acceptsDrop) addFiles(Array.from(event.dataTransfer.files));
+        if (acceptsDrop) void addFiles(Array.from(event.dataTransfer.files));
       }}>
       <header className="nc-topbar">
         <div className="nc-brand">

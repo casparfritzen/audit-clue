@@ -188,3 +188,78 @@ class ClickHouseIntakeStore:
             column_names=("document_id", "revision", "review_id", "decision", "reviewer", "note", "reviewed_at"),
             settings={**_INSERT_SETTINGS, "insert_deduplication_token": review["review_id"]},
         )
+
+
+_EVENT_COLUMNS = (
+    "event_id", "dataset", "subject_kind", "subject_id", "action", "at", "parser", "model",
+    "version_document_id", "detail",
+)
+MAX_LISTED_EVENTS = 500
+
+
+class ClickHouseEvidenceEvents:
+    """Append-only Evidence library history: re-extractions and new versions of stored files."""
+
+    def __init__(self, client: clickhouse_connect.driver.Client, database: str) -> None:
+        """Bind to the intake database; the table is checked lazily so intake never depends on it."""
+        if DATABASE_NAME.fullmatch(database) is None:
+            raise ValueError("Invalid ClickHouse intake database name.")
+        self.client = client
+        self.database = database
+        self.table = f"`{database}`.evidence_events"
+        self._ready = False
+
+    def initialize(self) -> None:
+        """Create the event table if missing (local runs with DDL rights only)."""
+        self.client.command(f"""
+            CREATE TABLE IF NOT EXISTS {self.table} (
+                event_id String,
+                dataset LowCardinality(String),
+                subject_kind LowCardinality(String),
+                subject_id String,
+                action LowCardinality(String),
+                at DateTime64(6, 'UTC'),
+                parser String,
+                model String,
+                version_document_id String,
+                detail String
+            ) ENGINE = MergeTree
+            ORDER BY (dataset, at, event_id)
+            SETTINGS non_replicated_deduplication_window = 1000
+        """)
+        self._ready = True
+
+    def ready(self) -> None:
+        """Confirm read access once; raise when the hosted table was never created."""
+        if not self._ready:
+            self.client.query(f"SELECT event_id FROM {self.table} LIMIT 0")
+            self._ready = True
+
+    def list_events(self, dataset: str) -> list[dict]:
+        """Return the newest events of one dataset in time order."""
+        rows = self.client.query(
+            f"""
+            SELECT {", ".join(_EVENT_COLUMNS)} FROM {self.table}
+            WHERE dataset = {{dataset:String}}
+            ORDER BY at DESC, event_id LIMIT {MAX_LISTED_EVENTS}
+            """,
+            parameters={"dataset": dataset},
+        ).result_rows
+        events = []
+        for row in reversed(rows):
+            event = dict(zip(_EVENT_COLUMNS, row, strict=True))
+            event["at"] = ClickHouseIntakeStore._timestamp(event["at"])
+            events.append(event)
+        return events
+
+    def append_event(self, event: dict) -> None:
+        """Insert one event; the event ID doubles as the deduplication token."""
+        values = [event[column] for column in _EVENT_COLUMNS]
+        values[_EVENT_COLUMNS.index("at")] = datetime.fromisoformat(event["at"])
+        self.client.insert(
+            "evidence_events",
+            [values],
+            database=self.database,
+            column_names=_EVENT_COLUMNS,
+            settings={**_INSERT_SETTINGS, "insert_deduplication_token": event["event_id"]},
+        )

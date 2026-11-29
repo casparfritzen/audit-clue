@@ -59,11 +59,11 @@ export function TextDocView({ view, lead, quotes, activeQuoteIndex }: TextDocVie
 
     return (
       <div className="flex flex-col">
-        <div className="border-b border-line pb-3">
-          <div className="text-[13.5px] font-semibold leading-[1.35] tracking-[-0.005em] text-ink wrap-anywhere">
+        <div className="border-b border-line pb-4">
+          <div className="text-[16px] font-semibold leading-[1.35] tracking-[-0.005em] text-ink wrap-anywhere">
             <HighlightedText text={mailThread.threadSubject} quotes={quotes} activeQuoteIndex={activeQuoteIndex} />
           </div>
-          <div className="mt-0.5 text-[11.5px] text-ink-4">{mailThread.metaLine}</div>
+          <div className="mt-1 text-[13px] text-ink-4">{mailThread.metaLine}</div>
         </div>
 
         {mailThread.messages.map((message, messageIndex) => {
@@ -77,12 +77,12 @@ export function TextDocView({ view, lead, quotes, activeQuoteIndex }: TextDocVie
             <div
               key={messageIndex}
               data-quote-index={msgQuoteIndices.length > 0 ? msgQuoteIndices.join(" ") : undefined}
-              className="relative grid grid-cols-[26px_minmax(0,1fr)] gap-x-2.5 border-b border-line-faint py-3.5 last:border-b-0"
+              className="relative grid grid-cols-[32px_minmax(0,1fr)] gap-x-3 border-b border-line-faint py-[18px] last:border-b-0"
             >
               <span className="relative flex justify-center">
                 <span
                   aria-hidden="true"
-                  className={`relative z-[1] grid h-[26px] w-[26px] place-items-center rounded-full text-[10.5px] font-semibold shadow-[0_0_0_2px_var(--color-paper)] ${
+                  className={`relative z-[1] grid h-8 w-8 place-items-center rounded-full text-[12px] font-semibold shadow-[0_0_0_3px_var(--color-paper)] ${
                     isNamedActor ? "bg-rose-row text-rose-ink" : "bg-line-faint text-ink-2"
                   }`}
                 >
@@ -91,35 +91,35 @@ export function TextDocView({ view, lead, quotes, activeQuoteIndex }: TextDocVie
               </span>
 
               <span className="min-w-0">
-                <span className="flex items-baseline gap-1.5">
-                  <span className="min-w-0 truncate text-[12.5px] font-semibold text-ink">
+                <span className="flex items-baseline gap-2">
+                  <span className="min-w-0 truncate text-[14px] font-semibold text-ink">
                     <HighlightedText text={message.fromName} quotes={quotes} activeQuoteIndex={activeQuoteIndex} />
                   </span>
                   {isNamedActor ? (
-                    <span className="shrink-0 rounded-[4px] bg-rose-row px-[5px] py-[1px] text-[10.5px] whitespace-nowrap text-rose-ink">
+                    <span className="shrink-0 rounded-[4px] bg-rose-row px-[6px] py-[1px] text-[12px] whitespace-nowrap text-rose-ink">
                       Proven actor
                     </span>
                   ) : null}
                   {message.sentLabel ? (
-                    <span className="ml-auto shrink-0 text-[11px] whitespace-nowrap text-ink-4">
+                    <span className="ml-auto shrink-0 text-[12.5px] whitespace-nowrap text-ink-4">
                       {message.sentLabel}
                     </span>
                   ) : null}
                 </span>
 
                 {message.toName ? (
-                  <span className="mt-[1px] block truncate text-[11px] text-ink-muted">
+                  <span className="mt-[1px] block truncate text-[12.5px] text-ink-muted">
                     {messageIndex === 0 ? "to" : "replied to"} {message.toName}
                   </span>
                 ) : null}
 
                 {message.hasOwnSubject ? (
-                  <span className="mt-2 block text-[12px] font-semibold text-ink wrap-anywhere">
+                  <span className="mt-[10px] block text-[13.5px] font-semibold text-ink wrap-anywhere">
                     <HighlightedText text={message.subjectRaw} quotes={quotes} activeQuoteIndex={activeQuoteIndex} />
                   </span>
                 ) : null}
 
-                <span className="mt-2 flex flex-col gap-2">
+                <span className="mt-3 flex flex-col gap-[10px]">
                   {message.paragraphs.map((paragraph, paragraphIndex) => {
                     const paraQuotes = rowQuoteMatches([paragraph], quotes);
                     const sig = isClosingSignature(paragraph, paragraphIndex, message.paragraphs.length);
@@ -127,7 +127,7 @@ export function TextDocView({ view, lead, quotes, activeQuoteIndex }: TextDocVie
                       <p
                         key={paragraphIndex}
                         data-quote-index={paraQuotes.length > 0 ? paraQuotes.join(" ") : undefined}
-                        className={`m-0 text-[12.5px] leading-[1.6] wrap-anywhere text-pretty ${
+                        className={`m-0 text-[14.5px] leading-[1.65] wrap-anywhere text-pretty ${
                           sig ? "text-ink-4" : "text-ink-body"
                         }`}
                       >
@@ -145,11 +145,11 @@ export function TextDocView({ view, lead, quotes, activeQuoteIndex }: TextDocVie
   }
 
   if (view.blocks.length === 0) {
-    return <p className="m-0 text-[12px] text-ink-3">The server extracted 0 text blocks from this file.</p>;
+    return <p className="m-0 text-[14px] text-ink-3">The server extracted 0 text blocks from this file.</p>;
   }
 
   return (
-    <div className="flex flex-col gap-3.5">
+    <div className="flex flex-col gap-[18px]">
       {plainGroups.map((group, groupIndex) => {
         if (group.kind === "p") {
           const pQuotes = rowQuoteMatches([group.text], quotes);
@@ -157,7 +157,7 @@ export function TextDocView({ view, lead, quotes, activeQuoteIndex }: TextDocVie
             <p
               key={groupIndex}
               data-quote-index={pQuotes.length > 0 ? pQuotes.join(" ") : undefined}
-              className="m-0 text-[12.5px] leading-[1.58] text-ink wrap-anywhere text-pretty"
+              className="m-0 text-[14.5px] leading-[1.6] text-ink wrap-anywhere text-pretty"
             >
               <HighlightedText text={group.text} quotes={quotes} activeQuoteIndex={activeQuoteIndex} />
             </p>
@@ -179,7 +179,7 @@ export function TextDocView({ view, lead, quotes, activeQuoteIndex }: TextDocVie
                 <div
                   key={rowIndex}
                   data-quote-index={hasMatch ? matchedQuotes.join(" ") : undefined}
-                  className={`grid gap-x-3 px-2 py-1 text-[12px] leading-[1.48] ${
+                  className={`grid gap-x-[14px] px-2 py-[5px] text-[13.5px] leading-[1.5] ${
                     hasMatch ? "bg-rose-row" : ""
                   } ${
                     isActive

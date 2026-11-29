@@ -115,7 +115,7 @@ def resolve_roles_from_summary(
 ) -> dict[str, dict[str, list[str]]]:
     """Resolve semantic account & journal roles from `(account, source, count, debits, credits)` tuples.
 
-    Mirrors `forensics/ledger_roles.py` semantics purely in Python without DuckDB,
+    Mirrors `forensics/ledger_roles.py` semantics purely in Python without a SQL engine,
     combining label vocabulary matching with debit/credit incidence inference so
     renamed charts of accounts and journals still route to every detector.
     """

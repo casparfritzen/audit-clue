@@ -2,10 +2,11 @@
 
 Overview:
     All SQL here is fixed text with bound parameters. No caller-supplied text is ever
-    interpolated into SQL. The `/entries` lookup reads ClickHouse (`audit_clue.ledger`) when
-    `CLICKHOUSE_HOST` is set and the dataset is ingested, and otherwise the in-process DuckDB
-    ledger of `forensics.sql_engine` (external file access disabled). Summary helpers use DuckDB.
-    `engine_location()` reports which engine served the last entry lookup.
+    interpolated into SQL. The `/entries` lookup reads the shared ClickHouse table
+    (`audit_clue.ledger`) when the dataset is ingested there, and otherwise the per-case
+    ClickHouse database that `forensics.sql_engine.get_ledger_connection` loads from the local
+    ledger file. Summary helpers always use the case database. `engine_location()` reports
+    where the ClickHouse server that served the last entry lookup runs.
 
 Use cases:
     - `/entries/{entry_number}`: every journal line of one Entry number.
@@ -59,13 +60,15 @@ _CH_LEDGER_COLUMNS: tuple[str, ...] = (
     "document_number", "memo", "account", "debit", "credit", "preparer", "approver",
     "status", "company", "company_code", "preparer_id", "approver_id",
 )
-# Engine that answered the most recent entry lookup: "cloud" / "local" (ClickHouse) or "unknown" (DuckDB).
+# Where the ClickHouse server of the most recent entry lookup runs: "cloud" / "local", or "unknown".
 _last_engine_location: str | None = None
 
 
 def _clickhouse_location() -> str:
-    """`local` for a loopback ClickHouse host, `cloud` otherwise."""
+    """`local` for a loopback ClickHouse host, `cloud` for any other host, `unknown` when unset."""
     host = os.getenv("CLICKHOUSE_HOST", "").strip().lower()
+    if not host:
+        return "unknown"
     return "local" if host in {"localhost", "127.0.0.1", "::1"} else "cloud"
 
 
@@ -73,9 +76,9 @@ _ch_client: Any = None
 
 
 def engine_location() -> str:
-    """Where ledger entry lookups run: `cloud` / `local` when ClickHouse answered the last
-    lookup or the startup probe, `unknown` when only the DuckDB fallback is available. Never
-    blocks: before the first lookup or probe finishes it reports `unknown`."""
+    """Where ledger entry lookups run: `cloud` / `local` after a lookup or the startup probe
+    (shared table and case database use the same `CLICKHOUSE_HOST`), `unknown` when the host
+    is not configured. Never blocks: before the first lookup or probe finishes it reports `unknown`."""
     return _last_engine_location or "unknown"
 
 
@@ -89,11 +92,11 @@ def probe_clickhouse(dataset: str = "practice") -> None:
 
 def _clickhouse_entry_rows(dataset: str, entry_number: str) -> list[dict[str, Any]] | None:
     """Journal lines of one Entry number from ClickHouse, or `None` when ClickHouse is not
-    configured, unreachable, or does not hold this dataset (caller falls back to DuckDB)."""
+    configured, unreachable, or does not hold this dataset (caller falls back to the case database)."""
     global _ch_client
     if not os.getenv("CLICKHOUSE_HOST", "").strip():
         if entry_number:
-            logger.warning("DuckDB fallback for %s ledger: CLICKHOUSE_HOST is not configured", dataset)
+            logger.warning("Case database fallback for %s ledger: CLICKHOUSE_HOST is not configured", dataset)
         return None
     try:
         from evals.clickhouse_ingest import DEFAULT_DATABASE, get_clickhouse_client, validate_sql_identifier
@@ -109,16 +112,16 @@ def _clickhouse_entry_rows(dataset: str, entry_number: str) -> list[dict[str, An
             f"SELECT count() FROM {database}.ledger WHERE dataset = {{ds:String}}", parameters={"ds": dataset}
         ).result_rows
         if not held or int(held[0][0]) == 0:
-            logger.warning("DuckDB fallback for %s ledger: dataset is empty in ClickHouse", dataset)
+            logger.warning("Case database fallback for %s ledger: dataset is empty in ClickHouse", dataset)
             return None
         result = client.query(
             f"SELECT {', '.join(_CH_LEDGER_COLUMNS)} FROM {database}.ledger "
             "WHERE dataset = {ds:String} AND entry_number = {en:String} ORDER BY line",
             parameters={"ds": dataset, "en": entry_number},
         )
-    except Exception as exc:  # noqa: BLE001 - any ClickHouse failure falls back to the local ledger
+    except Exception as exc:  # noqa: BLE001 - any shared-table failure falls back to the case database
         logger.warning(
-            "DuckDB fallback for %s ledger: ClickHouse failed (%s, connect timeout %ss)",
+            "Case database fallback for %s ledger: ClickHouse failed (%s, connect timeout %ss)",
             dataset, type(exc).__name__, config.CLICKHOUSE_CONNECT_TIMEOUT_S,
         )
         _ch_client = None
@@ -138,23 +141,22 @@ def _json_safe(value: Any) -> Any:
 
 
 def _cursor(dataset: str) -> Any:
-    """Fresh cursor on the cached read-only ledger connection for this dataset."""
-    from forensics.sql_engine import get_duckdb_connection
+    """Fresh cursor on the cached ClickHouse case-database session for this dataset."""
+    from forensics.sql_engine import get_ledger_connection
 
-    return get_duckdb_connection(dataset).cursor()
+    return get_ledger_connection(dataset).cursor()
 
 
 def lookup_entry(dataset: str, entry_number: str) -> dict[str, Any]:
     """All journal lines of one Entry number, ordered by line. `rows` is empty when unknown.
 
-    ClickHouse answers when it is configured and holds the dataset; otherwise the local DuckDB
-    ledger answers. `engine_location()` then reports which engine served this lookup."""
+    The shared ClickHouse table answers when it holds the dataset; otherwise the case database
+    loaded from the local ledger file answers. `engine_location()` then reports where it ran."""
     global _last_engine_location
     ch_rows = _clickhouse_entry_rows(dataset, entry_number)
     if ch_rows is not None:
         _last_engine_location = _clickhouse_location()
         return {"entry_number": entry_number, "columns": list(LEDGER_COLUMNS), "rows": ch_rows}
-    _last_engine_location = "unknown"
     cols = ", ".join(f'"{c}"' for c in LEDGER_COLUMNS)
     cur = _cursor(dataset)
     try:
@@ -162,6 +164,7 @@ def lookup_entry(dataset: str, entry_number: str) -> dict[str, Any]:
         raw_rows = cur.fetchall()
     finally:
         cur.close()
+    _last_engine_location = _clickhouse_location()
     rows = [{col: _json_safe(val) for col, val in zip(LEDGER_COLUMNS, row)} for row in raw_rows]
     return {"entry_number": entry_number, "columns": list(LEDGER_COLUMNS), "rows": rows}
 
@@ -175,17 +178,17 @@ def entry_summaries(dataset: str, entry_numbers: list[str]) -> dict[str, dict[st
         cur.execute(
             """
             SELECT l."Entry number",
-                   arg_min(l."Posting date", l."Line"),
-                   arg_min(l."Source", l."Line"),
-                   arg_min(l."Document number", l."Line"),
-                   arg_min(l."Memo", l."Line"),
+                   argMin(l."Posting date", l."Line"),
+                   argMin(l."Source", l."Line"),
+                   argMin(l."Document number", l."Line"),
+                   argMin(l."Memo", l."Line"),
                    round(sum(coalesce(l."Debit", 0)), 2),
-                   arg_min(l."Preparer", l."Line"),
-                   arg_min(l."Preparer ID", l."Line"),
-                   arg_min(l."Approver", l."Line"),
-                   arg_min(l."Approver ID", l."Line")
+                   argMin(l."Preparer", l."Line"),
+                   argMin(l."Preparer ID", l."Line"),
+                   argMin(l."Approver", l."Line"),
+                   argMin(l."Approver ID", l."Line")
             FROM ledger AS l
-            JOIN (SELECT DISTINCT unnest(?::VARCHAR[]) AS e) AS wanted ON l."Entry number" = wanted.e
+            WHERE has(?, l."Entry number")
             GROUP BY l."Entry number"
             """,
             [list(dict.fromkeys(entry_numbers))],
@@ -225,17 +228,17 @@ def reversal_entries(dataset: str, entry_numbers: list[str]) -> list[str]:
             WITH cited AS (
                 SELECT DISTINCT "Document number" AS doc
                 FROM ledger
-                WHERE list_contains(?::VARCHAR[], "Entry number")
+                WHERE has(?, "Entry number")
                   AND coalesce("Document number", '') <> ''
             )
             SELECT DISTINCT l."Entry number"
             FROM ledger AS l JOIN cited ON l."Document number" = cited.doc
-            WHERE NOT list_contains(?::VARCHAR[], l."Entry number")
-              AND (regexp_matches(lower(coalesce(l."Memo", '')), '\\b(void|voided|reversal|reverse|reversed)\\b')
+            WHERE NOT has(?, l."Entry number")
+              AND (match(lowerUTF8(coalesce(l."Memo", '')), '\\b(void|voided|reversal|reverse|reversed)\\b')
                    OR coalesce(l."Debit", 0) < 0 OR coalesce(l."Credit", 0) < 0)
             ORDER BY 1
             """,
-            [entry_numbers, entry_numbers],
+            [list(entry_numbers), list(entry_numbers)],
         )
         return [str(r[0]) for r in cur.fetchall()]
     finally:

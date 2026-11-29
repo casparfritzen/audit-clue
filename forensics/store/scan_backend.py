@@ -1,9 +1,11 @@
 """ClickHouse-backed analytical backend for the scanner's three heaviest aggregations.
 
 Overview:
-    Proves ClickHouse Cloud can serve Audit Clue's heaviest forensic aggregations at both
-    Practice (108k rows) and Final (1M+ rows) scale without replacing the existing local
-    DuckDB scanner. Exposes `use_clickhouse=True|False` across three core aggregations:
+    Runs Audit Clue's heaviest forensic aggregations as single SQL statements over the shared
+    ClickHouse store tables (`audit_clue.ledger`, partitioned by dataset) at both Practice
+    (108k rows) and Final (1M+ rows) scale, next to the scanner's own detectors, which run on
+    the per-case ClickHouse database (`forensics.sql_engine.get_ledger_connection`).
+    `use_store=True|False` selects the path for three core aggregations:
     1. `duplicate_vendor_payments`: payments per vendor with duplicate amount, reversal
        exclusion, and invoice-stem similarity matching (`editDistance <= 2` / affix stripping).
     2. `payroll_after_final_pay`: regular payroll lines posted after a 'final pay' /
@@ -12,7 +14,7 @@ Overview:
        effective authority limit joined to `staff`, `authority_matrix`, and `delegations`.
 
 Use Cases:
-    - Comparing ClickHouse SQL aggregation outputs directly against the DuckDB scanner on
+    - Comparing the store SQL aggregation outputs against the case-database scanner on
       Practice and reporting exact matches and any differences honestly.
     - Timing all three aggregations on Practice (108k rows) and `scale10` (~1.08M rows).
 """
@@ -450,7 +452,7 @@ def build_approver_over_authority_limit_sql(
 
 
 # ---------------------------------------------------------------------------
-# Execution & DuckDB Parity Runners (`use_clickhouse=True|False`)
+# Execution & Parity Runners: store tables (`use_store=True`) vs case-database scanner
 # ---------------------------------------------------------------------------
 
 
@@ -495,7 +497,7 @@ def run_clickhouse_aggregations(
 
     total_ms = round(dup_ms + pay_ms + auth_all_ms, 2)
     return {
-        "engine": "clickhouse",
+        "engine": "clickhouse-store",
         "dataset": dataset,
         "total_ms": total_ms,
         "aggregations": {
@@ -515,12 +517,12 @@ def run_clickhouse_aggregations(
     }
 
 
-def run_duckdb_aggregations(
+def run_case_scanner_aggregations(
     dataset: str,
     *,
     raw_data_dir: Path | None = None,
 ) -> dict[str, Any]:
-    """Run the matching three aggregations via the existing local DuckDB scanner."""
+    """Run the matching three aggregations through the scanner's detectors on the ClickHouse case database."""
     orig_rp = records_parser.RAW_DATA_DIR
     orig_sq = sql_engine.RAW_DATA_DIR
     try:
@@ -528,7 +530,7 @@ def run_duckdb_aggregations(
             records_parser.RAW_DATA_DIR = raw_data_dir
             sql_engine.RAW_DATA_DIR = raw_data_dir
             records_parser._RECORDS_CACHE.pop(dataset, None)
-            old_con = sql_engine._DUCKDB_CACHE.pop(dataset, None)
+            old_con = sql_engine._CONNECTION_CACHE.pop(dataset, None)
             if old_con is not None:
                 try:
                     old_con.close()
@@ -537,7 +539,7 @@ def run_duckdb_aggregations(
 
         ctx, cur = detectors._build_context(dataset)
         try:
-            # 1. Duplicate vendor payments via existing DuckDB detector
+            # 1. Duplicate vendor payments via the scanner detector
             t0 = time.perf_counter()
             ap_list, cd_list = detectors._fetch_ap_cd_rows(cur)
             dup_suspects, _ = detectors._detect_duplicate_invoices(ctx, ap_list, cd_list)
@@ -555,7 +557,7 @@ def run_duckdb_aggregations(
                 for lead in dup_suspects
             ]
 
-            # 2. Payroll after final pay via existing DuckDB detector
+            # 2. Payroll after final pay via the scanner detector
             t1 = time.perf_counter()
             pay_suspects, _ = detectors._detect_payroll_anomalies(ctx, cur)
             pay_ms = round((time.perf_counter() - t1) * 1000.0, 2)
@@ -570,7 +572,7 @@ def run_duckdb_aggregations(
                 if "payroll_after_termination" in lead.typologies
             ]
 
-            # 3. Approver over authority limit (all sources + wires) via DuckDB context
+            # 3. Approver over authority limit (all sources + wires) via the scanner context
             t2 = time.perf_counter()
             raw_entries = cur.execute(
                 """
@@ -639,7 +641,7 @@ def run_duckdb_aggregations(
             sql_engine.RAW_DATA_DIR = orig_sq
 
     return {
-        "engine": "duckdb",
+        "engine": "clickhouse-case",
         "dataset": dataset,
         "total_ms": round(dup_ms + pay_ms + auth_ms, 2),
         "aggregations": {
@@ -662,148 +664,156 @@ def run_duckdb_aggregations(
 def run_scan_aggregations(
     dataset: str,
     *,
-    use_clickhouse: bool = False,
+    use_store: bool = False,
     client: Any | None = None,
     database: str = DEFAULT_DATABASE,
     raw_data_dir: Path | None = None,
 ) -> dict[str, Any]:
-    """Run the three heavy scanner aggregations on DuckDB (default) or ClickHouse (`use_clickhouse=True`)."""
-    if use_clickhouse:
+    """Run the three heavy aggregations through the case-database scanner (default) or as
+    single SQL statements over the shared store tables (`use_store=True`)."""
+    if use_store:
         return run_clickhouse_aggregations(dataset, client=client, database=database)
-    return run_duckdb_aggregations(dataset, raw_data_dir=raw_data_dir)
+    return run_case_scanner_aggregations(dataset, raw_data_dir=raw_data_dir)
 
 
-def compare_clickhouse_vs_duckdb(
+def compare_store_vs_case_scanner(
     dataset: str = "practice",
     *,
     client: Any | None = None,
     database: str = DEFAULT_DATABASE,
     raw_data_dir: Path | None = None,
 ) -> dict[str, Any]:
-    """Run all three aggregations on both ClickHouse and DuckDB and report exact parity diffs."""
-    ch_res = run_scan_aggregations(dataset, use_clickhouse=True, client=client, database=database)
-    dk_res = run_scan_aggregations(dataset, use_clickhouse=False, raw_data_dir=raw_data_dir)
+    """Run all three aggregations on the store tables and the case-database scanner and report exact parity diffs."""
+    store_res = run_scan_aggregations(dataset, use_store=True, client=client, database=database)
+    case_res = run_scan_aggregations(dataset, use_store=False, raw_data_dir=raw_data_dir)
 
-    ch_agg = ch_res["aggregations"]
-    dk_agg = dk_res["aggregations"]
+    store_agg = store_res["aggregations"]
+    case_agg = case_res["aggregations"]
 
     # 1. Duplicate vendor payments comparison
-    ch_dup = {r["vnorm"]: r for r in ch_agg["duplicate_vendor_payments"]["rows"]}
-    dk_dup = {r["vnorm"]: r for r in dk_agg["duplicate_vendor_payments"]["rows"]}
-    dup_common = sorted(set(ch_dup) & set(dk_dup))
-    dup_only_ch = sorted(set(ch_dup) - set(dk_dup))
-    dup_only_dk = sorted(set(dk_dup) - set(ch_dup))
+    store_dup = {r["vnorm"]: r for r in store_agg["duplicate_vendor_payments"]["rows"]}
+    case_dup = {r["vnorm"]: r for r in case_agg["duplicate_vendor_payments"]["rows"]}
+    dup_common = sorted(set(store_dup) & set(case_dup))
+    dup_only_store = sorted(set(store_dup) - set(case_dup))
+    dup_only_case = sorted(set(case_dup) - set(store_dup))
     dup_entry_diffs = [
         {
             "vnorm": v,
-            "ch_entries": ch_dup[v]["dup_entries"],
-            "dk_entries": dk_dup[v]["dup_entries"],
-            "ch_exposure": ch_dup[v]["total_dup_exposure"],
-            "dk_exposure": dk_dup[v]["total_dup_exposure"],
+            "store_entries": store_dup[v]["dup_entries"],
+            "case_entries": case_dup[v]["dup_entries"],
+            "store_exposure": store_dup[v]["total_dup_exposure"],
+            "case_exposure": case_dup[v]["total_dup_exposure"],
         }
         for v in dup_common
-        if ch_dup[v]["dup_entries"] != dk_dup[v]["dup_entries"]
+        if store_dup[v]["dup_entries"] != case_dup[v]["dup_entries"]
     ]
 
     # 2. Payroll after final pay comparison
-    ch_pay = {r["emp_no"]: r for r in ch_agg["payroll_after_final_pay"]["rows"]}
-    dk_pay = {r["emp_no"]: r for r in dk_agg["payroll_after_final_pay"]["rows"]}
-    pay_common = sorted(set(ch_pay) & set(dk_pay))
-    pay_only_ch = sorted(set(ch_pay) - set(dk_pay))
-    pay_only_dk = sorted(set(dk_pay) - set(ch_pay))
+    store_pay = {r["emp_no"]: r for r in store_agg["payroll_after_final_pay"]["rows"]}
+    case_pay = {r["emp_no"]: r for r in case_agg["payroll_after_final_pay"]["rows"]}
+    pay_common = sorted(set(store_pay) & set(case_pay))
+    pay_only_store = sorted(set(store_pay) - set(case_pay))
+    pay_only_case = sorted(set(case_pay) - set(store_pay))
     pay_total_diffs = [
         {
             "emp_no": emp,
-            "ch_total": ch_pay[emp]["post_term_total"],
-            "dk_total": dk_pay[emp]["post_term_total"],
+            "store_total": store_pay[emp]["post_term_total"],
+            "case_total": case_pay[emp]["post_term_total"],
         }
         for emp in pay_common
-        if abs(float(ch_pay[emp]["post_term_total"]) - float(dk_pay[emp]["post_term_total"])) > 0.01
+        if abs(float(store_pay[emp]["post_term_total"]) - float(case_pay[emp]["post_term_total"])) > 0.01
     ]
 
     # 3. Approver over authority limit comparison (all sources + wires)
-    def _diff_approvers(ch_list: list[dict[str, Any]], dk_list: list[dict[str, Any]]) -> dict[str, Any]:
-        ch_m = {r["approver_id"]: r for r in ch_list}
-        dk_m = {r["approver_id"]: r for r in dk_list}
-        common = sorted(set(ch_m) & set(dk_m))
+    def _diff_approvers(store_list: list[dict[str, Any]], case_list: list[dict[str, Any]]) -> dict[str, Any]:
+        store_m = {r["approver_id"]: r for r in store_list}
+        case_m = {r["approver_id"]: r for r in case_list}
+        common = sorted(set(store_m) & set(case_m))
         count_diffs = [
             {
                 "approver_id": aid,
-                "ch_entries": ch_m[aid]["over_limit_entries"],
-                "dk_entries": dk_m[aid]["over_limit_entries"],
-                "ch_total": ch_m[aid]["total_over_limit_amount"],
-                "dk_total": dk_m[aid]["total_over_limit_amount"],
+                "store_entries": store_m[aid]["over_limit_entries"],
+                "case_entries": case_m[aid]["over_limit_entries"],
+                "store_total": store_m[aid]["total_over_limit_amount"],
+                "case_total": case_m[aid]["total_over_limit_amount"],
             }
             for aid in common
             if (
-                int(ch_m[aid]["over_limit_entries"]) != int(dk_m[aid]["over_limit_entries"])
-                or abs(float(ch_m[aid]["total_over_limit_amount"]) - float(dk_m[aid]["total_over_limit_amount"])) > 0.05
+                int(store_m[aid]["over_limit_entries"]) != int(case_m[aid]["over_limit_entries"])
+                or abs(float(store_m[aid]["total_over_limit_amount"]) - float(case_m[aid]["total_over_limit_amount"])) > 0.05
             )
         ]
         return {
-            "ch_approvers": len(ch_m),
-            "dk_approvers": len(dk_m),
+            "store_approvers": len(store_m),
+            "case_approvers": len(case_m),
             "matched_approvers": len(common),
-            "only_in_clickhouse": sorted(set(ch_m) - set(dk_m)),
-            "only_in_duckdb": sorted(set(dk_m) - set(ch_m)),
+            "only_in_store": sorted(set(store_m) - set(case_m)),
+            "only_in_case_scanner": sorted(set(case_m) - set(store_m)),
             "count_or_total_diffs": count_diffs,
             "exact_match": (
-                set(ch_m) == set(dk_m) and len(count_diffs) == 0
+                set(store_m) == set(case_m) and len(count_diffs) == 0
             ),
         }
 
     return {
         "dataset": dataset,
-        "clickhouse_ms": {k: v["elapsed_ms"] for k, v in ch_agg.items()},
-        "duckdb_ms": {k: v["elapsed_ms"] for k, v in dk_agg.items()},
+        "store_ms": {k: v["elapsed_ms"] for k, v in store_agg.items()},
+        "case_scanner_ms": {k: v["elapsed_ms"] for k, v in case_agg.items()},
         "duplicate_vendor_payments": {
-            "ch_vendors": len(ch_dup),
-            "dk_vendors": len(dk_dup),
+            "store_vendors": len(store_dup),
+            "case_vendors": len(case_dup),
             "matched_vendors": len(dup_common),
-            "only_in_clickhouse": dup_only_ch,
-            "only_in_duckdb": dup_only_dk,
+            "only_in_store": dup_only_store,
+            "only_in_case_scanner": dup_only_case,
             "entry_diffs": dup_entry_diffs,
-            "exact_match": set(ch_dup) == set(dk_dup) and len(dup_entry_diffs) == 0,
+            "exact_match": set(store_dup) == set(case_dup) and len(dup_entry_diffs) == 0,
         },
         "payroll_after_final_pay": {
-            "ch_employees": len(ch_pay),
-            "dk_employees": len(dk_pay),
+            "store_employees": len(store_pay),
+            "case_employees": len(case_pay),
             "matched_employees": len(pay_common),
-            "only_in_clickhouse": pay_only_ch,
-            "only_in_duckdb": pay_only_dk,
+            "only_in_store": pay_only_store,
+            "only_in_case_scanner": pay_only_case,
             "total_diffs": pay_total_diffs,
-            "exact_match": set(ch_pay) == set(dk_pay) and len(pay_total_diffs) == 0,
+            "exact_match": set(store_pay) == set(case_pay) and len(pay_total_diffs) == 0,
         },
         "approver_over_authority_limit": _diff_approvers(
-            ch_agg["approver_over_authority_limit"]["rows"],
-            dk_agg["approver_over_authority_limit"]["rows"],
+            store_agg["approver_over_authority_limit"]["rows"],
+            case_agg["approver_over_authority_limit"]["rows"],
         ),
         "approver_over_authority_limit_wires": _diff_approvers(
-            ch_agg["approver_over_authority_limit_wires"]["rows"],
-            dk_agg["approver_over_authority_limit_wires"]["rows"],
+            store_agg["approver_over_authority_limit_wires"]["rows"],
+            case_agg["approver_over_authority_limit_wires"]["rows"],
         ),
     }
 
 
 def main() -> int:
-    """CLI entrypoint to run ClickHouse scan aggregations and compare against DuckDB."""
-    parser = argparse.ArgumentParser(description="Run and compare ClickHouse vs DuckDB scan aggregations.")
+    """CLI entrypoint to run the scan aggregations on either path and compare the two."""
+    parser = argparse.ArgumentParser(
+        description="Run the three heavy scan aggregations on the shared ClickHouse store tables or "
+        "through the scanner on the per-case ClickHouse database, and compare the two paths."
+    )
     parser.add_argument("--dataset", default="practice", help="Dataset id to query (e.g. practice, scale10).")
-    parser.add_argument("--use-clickhouse", action="store_true", help="Run aggregations against ClickHouse Cloud.")
-    parser.add_argument("--compare", action="store_true", help="Compare ClickHouse against local DuckDB scanner.")
-    parser.add_argument("--raw-data-dir", type=Path, default=None, help="Optional raw_data root for DuckDB comparison.")
+    parser.add_argument(
+        "--use-store", "--use-clickhouse", dest="use_store", action="store_true",
+        help="Run single-statement SQL on the shared store tables (`<database>.ledger`) instead of "
+        "the scanner on the case database. `--use-clickhouse` is the old name of this flag.",
+    )
+    parser.add_argument("--compare", action="store_true", help="Compare the store SQL against the case-database scanner.")
+    parser.add_argument("--raw-data-dir", type=Path, default=None, help="Optional raw_data root for the case-database scanner.")
     parser.add_argument("--database", default=DEFAULT_DATABASE, help="ClickHouse database name.")
     parser.add_argument("--json", action="store_true", dest="as_json", help="Emit JSON output.")
     args = parser.parse_args()
 
     if args.compare:
-        payload = compare_clickhouse_vs_duckdb(
+        payload = compare_store_vs_case_scanner(
             args.dataset, database=args.database, raw_data_dir=args.raw_data_dir
         )
     else:
         payload = run_scan_aggregations(
             args.dataset,
-            use_clickhouse=args.use_clickhouse,
+            use_store=args.use_store,
             database=args.database,
             raw_data_dir=args.raw_data_dir,
         )

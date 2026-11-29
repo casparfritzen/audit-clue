@@ -5,7 +5,6 @@ describe current code paths. A scan can surface an entry without identifying the
 
 | Rank | Pipeline location | Case feature | Smallest fix |
 |---|---|---|---|
-| 1 | `forensics/sql_engine.py` · `get_duckdb_connection`; `forensics/detectors.py` · `_detect_revenue_cutoff_and_billing_holds` | DuckDB infers a valid MM/DD/YYYY posting-date column as text on seed 101 and the revenue detector aborts before scoring. | Supply the declared posting date format to the CSV loader. |
 | 2 | `forensics/detectors.py` · `_detect_revenue_cutoff_and_billing_holds` | A short December-to-January delivery gap outside 2025 falls below the five-day fallback. | Derive the boundary from the case fiscal period, then test period membership independently of day lag. |
 | 3 | `forensics/detectors.py` · `_detect_wires_delegations_and_sod` | A bank feed posts the same two-sided transfer as a manual wire, and an unlisted payee spans several authorized clerk pairs. | Search across cash account families and aggregate by payee before adding actor context. |
 | 4 | `pbc_ai/accusation_gate.py` · `_check_pol_exp_travel_allowance` | Properly coded claims with valid manager approval reimburse a canceled trip. | Require independent evidence the trip occurred before clearing when itinerary or work logs conflict. |

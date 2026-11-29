@@ -32,44 +32,44 @@ export function OfflinePanel({ dataset, calls, lastTriedAt, onRetry }: OfflinePa
   return (
     <div
       role="alert"
-      className="flex flex-1 items-center justify-center bg-surface-subtle p-8"
+      className="flex flex-1 items-center justify-center bg-surface-subtle p-10"
     >
-      <div className="w-[460px] max-w-full">
-        <h1 className="m-0 font-serif text-[23px] leading-[1.2] font-normal text-ink">
+      <div className="w-[540px] max-w-full">
+        <h1 className="m-0 font-serif text-[28px] leading-[1.2] font-normal text-ink">
           Backend offline
         </h1>
-        <p className="mt-1.5 mb-0 text-[12.5px] text-ink-2 [text-wrap:pretty]">
+        <p className="mt-2 mb-0 text-[14.5px] text-ink-2 [text-wrap:pretty]">
           Audit Clue could not reach the API for {DATASET_LABELS[dataset]}, so nothing is shown. No
           values are guessed or cached in their place.
         </p>
 
-        <div className="mt-4 border-t border-line-strong">
+        <div className="mt-5 border-t border-line-strong">
           {calls.map((call) => {
             const { label, colorClass } = callStatusDisplay(call.state);
             return (
               <div
                 key={call.path}
-                className="flex items-baseline gap-3 border-b border-line py-2 text-[11.5px]"
+                className="flex items-baseline gap-3 border-b border-line py-[10px]"
               >
-                <span className="min-w-0 flex-1 font-mono text-[11.5px] text-ink wrap-anywhere">
+                <span className="min-w-0 flex-1 font-mono text-[13px] text-ink wrap-anywhere">
                   GET {call.path}
                 </span>
-                <span className={`shrink-0 text-right text-[11.5px] ${colorClass}`}>{label}</span>
+                <span className={`shrink-0 text-right text-[13.5px] ${colorClass}`}>{label}</span>
               </div>
             );
           })}
         </div>
 
-        <div className="mt-4 flex items-center gap-3">
+        <div className="mt-5 flex items-center gap-[14px]">
           <button
             type="button"
             disabled={retrying}
             onClick={onRetry}
-            className="h-[32px] cursor-pointer rounded-[8px] border-none bg-ink px-3.5 text-[12.5px] font-medium text-on-ink transition-opacity hover:bg-ink-hover disabled:cursor-default disabled:opacity-50"
+            className="h-[38px] cursor-pointer rounded-[8px] border-none bg-ink px-4 text-[14.5px] font-medium text-on-ink transition-opacity hover:bg-ink-hover disabled:cursor-default disabled:opacity-50"
           >
             {retrying ? "Retrying…" : "Retry connection"}
           </button>
-          <span className="text-[11.5px] text-ink-muted">
+          <span className="text-[13px] text-ink-muted">
             {lastTriedAt ? `Last tried ${formatClock(lastTriedAt)}` : "Health is polled every 60 seconds."}
           </span>
         </div>

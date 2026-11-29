@@ -1,6 +1,6 @@
 /**
- * Inline single-entry drill-down: all journal lines of one Entry number from the ledger engine
- * that `/api/health` reports (ClickHouse when reachable, otherwise the local DuckDB ledger)
+ * Inline single-entry drill-down: all journal lines of one Entry number from the shared
+ * ClickHouse table or the fallback ClickHouse case database loaded from the local ledger
  * (`GET /api/datasets/{ds}/entries/{entry_number}`, parameterized server-side).
  * Values shared by every line render in a compact metadata strip; varying columns form a
  * clean border-bottom table indented along a vertical tree guide line.
@@ -56,13 +56,13 @@ export function EntryDrilldown({ dataset, entryNumber, engineLabel }: EntryDrill
   const load = useCallback(() => getEntry(dataset, entryNumber), [dataset, entryNumber]);
   const { state, retry } = useKeyedFetch(entryCache, `${dataset}:${entryNumber}`, load);
 
-  const guide = <span aria-hidden="true" className="absolute top-0 bottom-3 left-[18px] w-px bg-card-border" />;
+  const guide = <span aria-hidden="true" className="absolute top-0 bottom-[14px] left-[21px] w-px bg-card-border" />;
 
   if (state.status === "error") {
     return (
-      <div className="relative pt-1 pr-4 pb-3 pl-[36px]">
+      <div className="relative pt-1 pr-5 pb-[14px] pl-[42px]">
         {guide}
-        <div role="alert" className="flex flex-wrap items-center gap-2.5 py-1.5 text-[11.5px] text-bad-strong">
+        <div role="alert" className="flex flex-wrap items-center gap-3 py-2 text-[13.5px] text-bad-strong">
           <span>
             Ledger lines for <span className="font-mono">{entryNumber}</span> unavailable
             {state.error ? ` — ${state.error}` : "."}
@@ -70,7 +70,7 @@ export function EntryDrilldown({ dataset, entryNumber, engineLabel }: EntryDrill
           <button
             type="button"
             onClick={retry}
-            className="h-6 cursor-pointer rounded-[6px] border-0 bg-btn-secondary px-2 text-[11.5px] font-medium text-ink hover:bg-btn-secondary-hover"
+            className="h-7 cursor-pointer rounded-[7px] border-0 bg-btn-secondary px-2.5 text-[13px] font-medium text-ink hover:bg-btn-secondary-hover"
           >
             Retry lookup
           </button>
@@ -81,10 +81,10 @@ export function EntryDrilldown({ dataset, entryNumber, engineLabel }: EntryDrill
 
   if (state.data === null) {
     return (
-      <div className="relative pt-1 pr-4 pb-3 pl-[36px]">
+      <div className="relative pt-1 pr-5 pb-[14px] pl-[42px]">
         {guide}
-        <p className="flex items-center gap-1.5 py-1.5 text-[11.5px] text-ink-3" role="status">
-          <Loader2 size={12} className="spin shrink-0 text-ink-muted" aria-hidden="true" />
+        <p className="flex items-center gap-2 py-2 text-[13.5px] text-ink-3" role="status">
+          <Loader2 size={14} className="spin shrink-0 text-ink-muted" aria-hidden="true" />
           Reading <span className="font-mono">{entryNumber}</span> from {engineLabel}…
         </p>
       </div>
@@ -94,9 +94,9 @@ export function EntryDrilldown({ dataset, entryNumber, engineLabel }: EntryDrill
   const data = state.data;
   if (data.rows.length === 0) {
     return (
-      <div className="relative pt-1 pr-4 pb-3 pl-[36px]">
+      <div className="relative pt-1 pr-5 pb-[14px] pl-[42px]">
         {guide}
-        <p className="py-1.5 text-[11.5px] text-ink-3">
+        <p className="py-2 text-[13.5px] text-ink-3">
           {engineLabel} returned 0 lines for <span className="font-mono">{entryNumber}</span>.
         </p>
       </div>
@@ -107,9 +107,9 @@ export function EntryDrilldown({ dataset, entryNumber, engineLabel }: EntryDrill
   const nonEmptyShared = shared.filter(([, value]) => value.length > 0);
 
   return (
-    <div className="relative pt-1 pr-4 pb-3 pl-[36px]">
+    <div className="relative pt-1 pr-5 pb-[14px] pl-[42px]">
       {guide}
-      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 pb-1.5 text-[11px] text-ink-3">
+      <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 pb-2 text-[12.5px] text-ink-3">
         <span className="font-medium text-ink-body">
           {plural(data.rows.length, "line")} · {engineLabel}
         </span>
@@ -122,16 +122,16 @@ export function EntryDrilldown({ dataset, entryNumber, engineLabel }: EntryDrill
       </div>
 
       {varying.length > 0 ? (
-        <table className="w-full table-auto border-collapse text-[12px]">
+        <table className="w-full table-auto border-collapse text-[14px]">
           <thead>
-            <tr className="border-b border-line text-left text-[11px] text-ink-muted">
+            <tr className="border-b border-line text-left text-[12.5px] text-ink-muted">
               {varying.map((column) => {
                 const isAmount = AMOUNT_COLUMN.test(column);
                 return (
                   <th
                     key={column}
                     scope="col"
-                    className={`py-1 pr-2.5 font-normal first:pl-0 last:pr-0 ${isAmount ? "text-right" : ""}`}
+                    className={`py-1.5 pr-3 font-normal first:pl-0 last:pr-0 ${isAmount ? "text-right" : ""}`}
                   >
                     {column}
                   </th>
@@ -152,14 +152,14 @@ export function EntryDrilldown({ dataset, entryNumber, engineLabel }: EntryDrill
                   return (
                     <td
                       key={column}
-                      className={`py-[5px] pr-2.5 first:pl-0 last:pr-0 ${
+                      className={`py-[7px] pr-3 first:pl-0 last:pr-0 ${
                         isLine
-                          ? "w-8 text-[11.5px] text-ink-muted tabular-nums whitespace-nowrap"
+                          ? "w-10 text-[13.5px] text-ink-muted tabular-nums whitespace-nowrap"
                           : isId
-                            ? "font-mono text-[11.5px] text-ink-3 tabular-nums whitespace-nowrap"
+                            ? "font-mono text-[13px] text-ink-3 tabular-nums whitespace-nowrap"
                             : isNumeric
-                              ? "text-right font-mono text-[11.5px] text-ink tabular-nums whitespace-nowrap"
-                              : "text-[12px] text-ink wrap-anywhere"
+                              ? "text-right font-mono text-[13.5px] text-ink tabular-nums whitespace-nowrap"
+                              : "text-[14px] text-ink wrap-anywhere"
                       }`}
                     >
                       {value}

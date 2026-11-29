@@ -152,7 +152,7 @@ def resolve_case_policies(con: Any, policies: dict[str, Any], authority: list[di
             assign("expense_second_approval_limit", claims[int((len(claims) - 1) * POLICY_ESTIMATE_QUANTILE)], "ledger estimate")
     if "payment_run_days" not in resolved:
         counts = con.execute("""
-            SELECT dayname("Posting date"), COUNT(DISTINCT "Entry number")
+            SELECT dateName('weekday', "Posting date"), COUNT(DISTINCT "Entry number")
             FROM ledger WHERE journal_is("Source", 'supplier_payments') AND "Posting date" IS NOT NULL
             GROUP BY 1 ORDER BY 2 DESC, 1
         """).fetchall()

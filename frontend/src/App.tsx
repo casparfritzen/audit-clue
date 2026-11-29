@@ -548,24 +548,24 @@ function Workbench({ theme, onToggleTheme, onSignOut, signOutLabel }: {
 
       <div className="flex min-h-0 min-w-0 flex-col px-2.5 pb-2.5">
         <header className="flex min-h-[58px] shrink-0 flex-wrap items-center gap-x-4 gap-y-1 py-1 pr-0.5 pl-3.5 max-[760px]:gap-x-1.5 max-[760px]:pl-2">
-          <div className="flex min-w-0 flex-1 items-baseline gap-2 max-[760px]:basis-full">
+          <div className="flex min-w-0 flex-1 items-baseline gap-[10px] max-[760px]:basis-full">
             <h1 className="m-0 min-w-0 truncate text-[15.5px] font-medium text-ink">
               {importedCase?.client ?? lead?.title ?? (offline || wb.leads.data ? "Audit Clue Workbench" : "Loading scheme…")}
             </h1>
             {!importedCase && !HOSTED_WORKBENCH && dataset === "final" && liveHealth ? (
-              <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[11.5px] text-warn">
-                <Lock size={11} aria-hidden="true" />
+              <span className="inline-flex shrink-0 items-center gap-[5px] whitespace-nowrap text-[13px] text-warn">
+                <Lock size={12} aria-hidden="true" />
                 Final · {pbcLocked ? "PBC locked" : "PBC open"} · {accuseLocked ? "accusations locked" : "accusations open"}
               </span>
             ) : null}
             {MOCK_ENABLED ? (
-              <span className="shrink-0 rounded bg-warn-bg px-1.5 py-0.5 font-mono text-[10px] font-medium text-warn">
+              <span className="shrink-0 rounded bg-warn-bg px-1.5 py-0.5 font-mono text-[11px] font-medium text-warn">
                 MOCK
               </span>
             ) : null}
             {HOSTED_WORKBENCH && !importedCase ? (
-              <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[11.5px] text-warn">
-                <Lock size={11} aria-hidden="true" /> Final · PBC locked
+              <span className="inline-flex shrink-0 items-center gap-[5px] whitespace-nowrap text-[13px] text-warn">
+                <Lock size={12} aria-hidden="true" /> Final · PBC locked
               </span>
             ) : null}
           </div>
@@ -576,22 +576,22 @@ function Workbench({ theme, onToggleTheme, onSignOut, signOutLabel }: {
               type="button"
               onClick={() => setLeadTab("checks")}
               disabled={!lead}
-              className={`flex h-[34px] cursor-pointer items-center gap-[6px] whitespace-nowrap rounded-[8px] border-none px-3 text-[12.5px] text-ink disabled:cursor-default disabled:opacity-40 ${
+              className={`flex h-[34px] cursor-pointer items-center gap-[7px] whitespace-nowrap rounded-[8px] border-none px-3 text-[14.5px] text-ink disabled:cursor-default disabled:opacity-40 ${
                 activeTab === "checks" ? "bg-tab-active" : "bg-transparent hover:bg-btn-secondary"
               }`}
             >
-              <ListChecks size={13} className="text-ink-3" aria-hidden="true" />
+              <ListChecks size={15} className="text-ink-3" aria-hidden="true" />
               Checks
             </button>
             <button
               type="button"
               onClick={() => setLeadTab("entries")}
               disabled={!lead}
-              className={`flex h-[34px] cursor-pointer items-center gap-[6px] whitespace-nowrap rounded-[8px] border-none px-3 text-[12.5px] text-ink disabled:cursor-default disabled:opacity-40 ${
+              className={`flex h-[34px] cursor-pointer items-center gap-[7px] whitespace-nowrap rounded-[8px] border-none px-3 text-[14.5px] text-ink disabled:cursor-default disabled:opacity-40 ${
                 activeTab === "entries" ? "bg-tab-active" : "bg-transparent hover:bg-btn-secondary"
               }`}
             >
-              <Table size={13} className="text-ink-3" aria-hidden="true" />
+              <Table size={15} className="text-ink-3" aria-hidden="true" />
               Entries
             </button>
           </div>
@@ -601,7 +601,7 @@ function Workbench({ theme, onToggleTheme, onSignOut, signOutLabel }: {
               type="button"
               disabled={rereadDisabled}
               onClick={() => wb.runReading(Boolean(lead?.reading))}
-              className="h-[34px] cursor-pointer whitespace-nowrap rounded-[8px] border-none bg-btn-secondary px-3 text-[12.5px] text-ink hover:bg-btn-secondary-hover disabled:cursor-not-allowed disabled:opacity-40"
+              className="h-[34px] cursor-pointer whitespace-nowrap rounded-[8px] border-none bg-btn-secondary px-3 text-[14.5px] text-ink hover:bg-btn-secondary-hover disabled:cursor-not-allowed disabled:opacity-40"
             >
               {rereadLabel}
             </button>
@@ -610,7 +610,7 @@ function Workbench({ theme, onToggleTheme, onSignOut, signOutLabel }: {
               disabled={draftDisabled}
               onClick={() => setDraftModalOpen(true)}
               title={draftDisabled && eligibility.unmet.length > 0 ? eligibility.unmet.join(" · ") : undefined}
-              className="h-[34px] cursor-pointer whitespace-nowrap rounded-[8px] border-none bg-ink px-3.5 text-[12.5px] font-medium text-on-ink hover:bg-ink-hover disabled:cursor-not-allowed disabled:opacity-30"
+              className="h-[34px] cursor-pointer whitespace-nowrap rounded-[8px] border-none bg-ink px-3.5 text-[14.5px] font-medium text-on-ink hover:bg-ink-hover disabled:cursor-not-allowed disabled:opacity-30"
             >
               {draftLabel}
             </button>
@@ -637,7 +637,7 @@ function Workbench({ theme, onToggleTheme, onSignOut, signOutLabel }: {
               {staleFailures.length > 0 ? (
                 <div
                   role="alert"
-                  className="flex shrink-0 items-baseline gap-2.5 border-b border-bad-border bg-bad-banner px-4 py-2 text-[12px]"
+                  className="flex shrink-0 items-baseline gap-3 border-b border-bad-border bg-bad-banner px-5 py-[10px] text-[14px]"
                 >
                   <span className="shrink-0 font-medium text-bad-strong">Connection failed.</span>
                   <span className="min-w-0 flex-1 text-ink-body">
@@ -648,7 +648,7 @@ function Workbench({ theme, onToggleTheme, onSignOut, signOutLabel }: {
                     type="button"
                     disabled={refreshing}
                     onClick={retryConnection}
-                    className="shrink-0 cursor-pointer border-none bg-transparent p-0 text-[12px] text-ink underline underline-offset-[3px] disabled:opacity-50"
+                    className="shrink-0 cursor-pointer border-none bg-transparent p-0 text-[14px] text-ink underline underline-offset-[3px] disabled:opacity-50"
                   >
                     {refreshing ? "Retrying…" : "Retry connection"}
                   </button>

@@ -5,7 +5,7 @@
 
 **Stack (5 / >= 4 Mandatory Partners):**
 1. **Cortea Audit Clue API** (`https://audit-clue.exe.xyz`) — Metered PBC documents + accusation submission.
-2. **ClickHouse** — Single analytical SQL engine (`clickhouse/clickhouse-server` on local Docker `:8123` with `CLICKHOUSE_SECURE=false` during dev; switch 3 env vars to ClickHouse Cloud `:8443` with `CLICKHOUSE_SECURE=true` before submission). **DuckDB is removed from runtime.**
+2. **ClickHouse** — Single analytical SQL engine (`clickhouse/clickhouse-server` on local Docker `:8123` with `CLICKHOUSE_SECURE=false` during dev; switch 3 env vars to ClickHouse Cloud `:8443` with `CLICKHOUSE_SECURE=true` before submission).
 3. **Google DeepMind Gemini (`google-genai`)** — Multimodal PBC reading across full CSV/HTML text and raw PDF/JPEG bytes (centralized model config, SHA-256 disk cache, exponential backoff + stable fallback on `429`/`503`, no fixed call cap).
 4. **Vonage Verify 2FA** — Server-enrolled SMS OTP (`VONAGE_TO_NUMBER`) + Factor 1 operator passphrase gating batched accusation sign-off (`1..10` drafts).
 5. **Aikido Security** — Clean public repo scan, parameterized ClickHouse queries, strict cache path confinement (`_resolve_within`), and XSS-free document rendering (escaped React text + raster `<img>` only).
@@ -55,9 +55,8 @@ Do **NOT** implement, expose, or consume any of the following:
 - **Deleted endpoints:** `GET /api/datasets/{ds}/graph`, `POST /api/datasets/{ds}/copilot`, `POST /api/datasets/{ds}/demo-mode`.
 - **Deleted lead/verdict fields:** `risk_score`, `evoi_score`, `prosecutor_confidence`, `defense_benign_score`, `verdict`, `bbox`, `html_preview`, `offline_heuristic` verifier mode, `confirm_live`, `confirm_submit`, caller-supplied `phone`, sandbox OTP returned to the browser.
 - **Deleted behaviors:**
-  - DuckDB runtime fallback in `sql_engine.py` (single-engine ClickHouse only).
   - `_AP_CLERK_TITLES` actor substitution and `0.25` auto-clear heuristic in `gemini_verifier.py`.
-  - Raw HTML `srcDoc` / `dangerouslySetInnerHTML` and browser PDF.js rendering.
+  - Raw HTML `srcDoc` / `dangerouslySetInnerHTML` and browser PDF.js rendering. *Exception (29 Nov 2026):* `frontend/src/utils/readPdfText.ts` may use pdf.js (`pdfjs-dist`, pinned) to read the text layer of a PDF the auditor adds in case intake. It never renders a page, keeps font faces and XFA off, and shows the result as escaped React text. `evals/security_preflight.py` enforces the exception.
   - Client-side `fallbackData.ts` in production bundles (dev-only `VITE_MOCK=1` gated behind `import.meta.env.DEV` only).
   - In-app accusation withdrawal UI (use Cortea portal UI for Final withdrawals).
 

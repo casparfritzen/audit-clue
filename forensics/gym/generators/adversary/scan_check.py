@@ -77,7 +77,7 @@ def main() -> None:
     command = cli.add_mutually_exclusive_group(required=True)
     command.add_argument("--case", type=Path)
     command.add_argument("--scan-inputs", type=Path, help=argparse.SUPPRESS)
-    cli.add_argument("--iso-date-copy", action="store_true", help="Stage a date-normalized copy for the DuckDB loader")
+    cli.add_argument("--iso-date-copy", action="store_true", help="Stage a date-normalized copy for the ledger loader")
     cli.add_argument("--dataset", help=argparse.SUPPRESS)
     args = cli.parse_args()
     if args.scan_inputs is not None:

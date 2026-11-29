@@ -1,13 +1,20 @@
 """Regression coverage for actor truncation, off-journal wires and case-based evidence selection."""
 
+import datetime as dt
 from types import SimpleNamespace
-
-import duckdb
 
 from forensics.case_policy import parse_case_policies
 from forensics.detectors import _detect_inventory_shrinkage, _detect_wires_delegations_and_sod
 from forensics.pull_evidence import evidence_target
 from forensics.records_parser import _extract_non_supplier_payees
+from forensics.tests.ch_ledger import install_macro, ledger_session, load_ledger, requires_clickhouse
+
+# Columns of the hand-built ledgers below, in insert order.
+CLAIM_COLUMNS = {
+    "Entry number": "String", "Posting date": "Date", "Document number": "String", "Memo": "String",
+    "Source": "String", "Preparer": "String", "Preparer ID": "String", "Approver": "String",
+    "Approver ID": "String", "Account": "String", "Debit": "Int64", "Credit": "Int64",
+}
 
 
 def test_inventory_transaction_and_site_order():
@@ -24,6 +31,7 @@ def test_inventory_transaction_and_site_order():
         assert [person["person_id"] for person in people[:3]] == ["27", "29", "28"]
 
 
+@requires_clickhouse
 def test_off_journal_wires_and_tax_recipient():
     """A nonstandard journal's outgoing wire survives while supported transfers stay out."""
     authorities = _extract_non_supplier_payees({}, [{"Tax authority": "City Receiver"}], "")
@@ -33,16 +41,20 @@ def test_off_journal_wires_and_tax_recipient():
         known_non_supplier_norm={authorities[0].lower()}, suppliers_by_name={"listed": {}},
         match_disclosure=lambda _: None, effective_approval_limit_for=lambda *_: (False, 0),
         has_delegation=lambda *_: False, person_dict=lambda _: None)
-    with duckdb.connect() as con:
-        con.execute("""CREATE MACRO journal_is(s,r) AS lower(s)=r;
-            CREATE MACRO account_is(a,r) AS lower(a)=r;
-            CREATE TABLE ledger ("Entry number" VARCHAR, "Posting date" DATE, "Document number" VARCHAR,
-            Memo VARCHAR, Debit INTEGER, Credit INTEGER, Account VARCHAR, Preparer VARCHAR,
-            "Preparer ID" VARCHAR, Approver VARCHAR, "Approver ID" VARCHAR, Source VARCHAR)""")
-        for entry, party in (("unknown","Vendor X"), ("supported","Vendor Y"), ("tax","City Receiver")):
-            for debit, credit, account in ((10,0,"expense"), (0,10,"cash")):
-                con.execute("INSERT INTO ledger VALUES (?, CURRENT_DATE, ?, ?, ?, ?, ?, 'A','a','A','a','Custom')",
-                            [entry, "wire-" + entry, "Wire payment - " + party, debit, credit, account])
+    columns = {
+        "Entry number": "String", "Posting date": "Date", "Document number": "String", "Memo": "String",
+        "Debit": "Int64", "Credit": "Int64", "Account": "String", "Preparer": "String",
+        "Preparer ID": "String", "Approver": "String", "Approver ID": "String", "Source": "String",
+    }
+    rows = [
+        (entry, dt.date.today(), "wire-" + entry, "Wire payment - " + party, debit, credit, account,
+         "A", "a", "A", "a", "Custom")
+        for entry, party in (("unknown", "Vendor X"), ("supported", "Vendor Y"), ("tax", "City Receiver"))
+        for debit, credit, account in ((10, 0, "expense"), (0, 10, "cash"))
+    ]
+    with ledger_session(columns, rows) as con:
+        install_macro(con, "journal_is", "(s, r) -> lower(s) = r")
+        install_macro(con, "account_is", "(a, r) -> lower(a) = r")
         suspects, _ = _detect_wires_delegations_and_sod(ctx, con)
     assert [s.all_transaction_ids for s in suspects] == [["unknown"]]
 
@@ -83,37 +95,45 @@ def test_plan_keeps_evidence_with_selected_entry(tmp_path):
     assert item["first_pull_evidence"] == {**cap, "entry_number": "asset"}
 
 
+def _claim_rows(memo, source, preparer, preparer_id, approver, approver_id, entry, doc, lines):
+    """One entry's lines in `CLAIM_COLUMNS` order, dated today."""
+    return [(entry, dt.date.today(), doc, memo, source, preparer, preparer_id, approver, approver_id, *line)
+            for line in lines]
+
+
+@requires_clickhouse
 def test_balanced_inventory_gain_does_not_become_shrinkage():
     """Count the variance side once, with opposite sign for stock gains and losses."""
     ctx = SimpleNamespace(records={"site_ids": {"LOC-1"}, "staff": [], "documents": {}},
                           site_headcounts={}, person_dict=lambda _: None)
-    with duckdb.connect() as con:
-        con.execute("""CREATE MACRO journal_is(s,r) AS s=r;
-            CREATE MACRO account_is(a,r) AS a=r;
-            CREATE TABLE ledger AS SELECT 'entry-x' AS "Entry number", CURRENT_DATE AS "Posting date",
-            'count' AS "Document number", 'LOC-1' AS Memo, 'inventory' AS Source, 'person' AS Preparer,
-            null::VARCHAR AS "Preparer ID", '' AS Approver, null::VARCHAR AS "Approver ID", *
-            FROM (VALUES ('inventory',10000,0), ('inventory_adjustment',0,10000)) t(Account,Debit,Credit)""")
+    lines = [("inventory", 10000, 0), ("inventory_adjustment", 0, 10000)]
+
+    def rows(lines):
+        return _claim_rows("LOC-1", "inventory", "person", None, "", None, "entry-x", "count", lines)
+
+    with ledger_session(CLAIM_COLUMNS, rows(lines)) as con:
+        install_macro(con, "journal_is", "(s, r) -> s = r")
+        install_macro(con, "account_is", "(a, r) -> a = r")
         assert not _detect_inventory_shrinkage(ctx, con)
-        con.execute("UPDATE ledger SET Debit=Credit, Credit=Debit")
+        # Swap debit and credit sides (a stock loss instead of a gain).
+        load_ledger(con, CLAIM_COLUMNS, rows([(account, credit, debit) for account, debit, credit in lines]))
         lead, = _detect_inventory_shrinkage(ctx, con)
         assert lead.all_transaction_ids == ["entry-x"]
         assert "$10,000.00 net stock shrinkage" in lead.signals[0]["summary"]
 
 
+@requires_clickhouse
 def test_cash_return_is_not_a_new_expense_claim():
     """A reimbursement returned to company cash is outside the claim-approval test."""
     from forensics.detectors import _detect_expense_claim_anomalies
     from forensics.scan_metrics import DetectorRows
 
     ctx = SimpleNamespace(policies={"expense_second_approval_limit": 10})
-    with duckdb.connect() as con:
-        con.execute("""CREATE MACRO journal_is(s,r) AS s=r;
-            CREATE MACRO account_is(a,r) AS a=r;
-            CREATE TABLE ledger AS SELECT 'tx' AS "Entry number", CURRENT_DATE AS "Posting date",
-            'doc' AS "Document number", 'refund employee 90' AS Memo, 'expense_claims' AS Source,
-            'a' AS Preparer, 'a' AS "Preparer ID", 'a' AS Approver, 'a' AS "Approver ID", *
-            FROM (VALUES ('cash',100,0), ('expense',0,100)) t(Account,Debit,Credit)""")
+    rows = _claim_rows("refund employee 90", "expense_claims", "a", "a", "a", "a", "tx", "doc",
+                       [("cash", 100, 0), ("expense", 0, 100)])
+    with ledger_session(CLAIM_COLUMNS, rows) as con:
+        install_macro(con, "journal_is", "(s, r) -> s = r")
+        install_macro(con, "account_is", "(a, r) -> a = r")
         measured = DetectorRows(con)
         assert _detect_expense_claim_anomalies(ctx, measured) == ([], [])
         assert measured.matched == 0

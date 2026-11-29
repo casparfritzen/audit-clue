@@ -87,18 +87,18 @@ def mounted_dataset_view(source_case_dir: Path, dataset_name: str = "practice") 
     orig_sql_raw = sql_engine.RAW_DATA_DIR
     orig_scan_raw = run_scan.RAW_DATA_DIR
     orig_records_cache = dict(records_parser._RECORDS_CACHE)
-    orig_duckdb_cache = dict(sql_engine._DUCKDB_CACHE)
+    orig_connection_cache = dict(sql_engine._CONNECTION_CACHE)
 
     try:
         records_parser.RAW_DATA_DIR = tmp_root
         sql_engine.RAW_DATA_DIR = tmp_root
         run_scan.RAW_DATA_DIR = tmp_root
         records_parser._RECORDS_CACHE.pop(dataset_name, None)
-        sql_engine._DUCKDB_CACHE.pop(dataset_name, None)
+        sql_engine._CONNECTION_CACHE.pop(dataset_name, None)
         yield tmp_root
     finally:
-        # Close temporary DuckDB connection and restore all globals
-        tmp_con = sql_engine._DUCKDB_CACHE.pop(dataset_name, None)
+        # Close the temporary ClickHouse session and restore all globals
+        tmp_con = sql_engine._CONNECTION_CACHE.pop(dataset_name, None)
         if tmp_con is not None:
             try:
                 tmp_con.close()
@@ -109,8 +109,8 @@ def mounted_dataset_view(source_case_dir: Path, dataset_name: str = "practice") 
         run_scan.RAW_DATA_DIR = orig_scan_raw
         records_parser._RECORDS_CACHE.clear()
         records_parser._RECORDS_CACHE.update(orig_records_cache)
-        sql_engine._DUCKDB_CACHE.clear()
-        sql_engine._DUCKDB_CACHE.update(orig_duckdb_cache)
+        sql_engine._CONNECTION_CACHE.clear()
+        sql_engine._CONNECTION_CACHE.update(orig_connection_cache)
         shutil.rmtree(tmp_root, ignore_errors=True)
 
 

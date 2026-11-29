@@ -1,7 +1,7 @@
 """Opt-in Stage A (ClickHouse scheme miner) leads for the Final `scan` stage.
 
 Overview:
-    `final_run.run_scan_stage` builds leads from the DuckDB detectors and the
+    `final_run.run_scan_stage` builds leads from the zero-PBC detectors and the
     corporate-records reconcilers. This module adds the ClickHouse Stage A
     miner (`evals.scheme_miner.mine_schemes_clickhouse`) as a second lead
     source, behind an opt-in flag (`scan --stage-a` or `AUDIT_CLUE_STAGE_A=1`).
@@ -131,16 +131,16 @@ def _database_name() -> str:
 
 
 def local_entry_numbers(dataset_key: str, entry_numbers: Sequence[str]) -> set[str]:
-    """Return which of `entry_numbers` exist in the local DuckDB ledger the detectors just scanned."""
-    from forensics.sql_engine import get_duckdb_connection
+    """Return which of `entry_numbers` exist in the case ledger (ClickHouse case database) the detectors just scanned."""
+    from forensics.sql_engine import get_ledger_connection
 
     wanted = [str(e) for e in entry_numbers if str(e).strip()]
     if not wanted:
         return set()
-    cur = get_duckdb_connection(dataset_key).cursor()
+    cur = get_ledger_connection(dataset_key).cursor()
     try:
         cur.execute(
-            'SELECT DISTINCT "Entry number" FROM ledger WHERE "Entry number" IN (SELECT unnest(?::VARCHAR[]))',
+            'SELECT DISTINCT "Entry number" FROM ledger WHERE has(?, "Entry number")',
             [wanted],
         )
         return {str(row[0]) for row in cur.fetchall()}

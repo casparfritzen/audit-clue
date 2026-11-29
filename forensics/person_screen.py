@@ -45,10 +45,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-import duckdb
-
 from forensics.config import (
-    DUCKDB_CSV_SAMPLE_SIZE,
     PAYROLL_EXIT_MEMO_KEYWORDS,
     PAYROLL_MIN_GAP_MONTHS,
     PERSON_SCREEN_AMOUNT_LOG_CAP,
@@ -326,12 +323,12 @@ def _get_field(row: dict[str, Any], aliases: tuple[str, ...]) -> str:
 
 
 def _quote_ident(col: str) -> str:
-    """Safely quote a DuckDB column identifier discovered from ``DESCRIBE ledger``."""
+    """Safely quote a ClickHouse column identifier discovered from ``DESCRIBE ledger``."""
     return '"' + str(col).replace('"', '""') + '"'
 
 
-def _resolve_ledger_columns(con: duckdb.DuckDBPyConnection) -> dict[str, str | None]:
-    """Map canonical ledger field names to actual DuckDB column names case-/punctuation-insensitively."""
+def _resolve_ledger_columns(con: Any) -> dict[str, str | None]:
+    """Map canonical ledger field names to actual ClickHouse column names case-/punctuation-insensitively."""
     actual_cols = [str(r[0]) for r in con.execute("DESCRIBE ledger").fetchall()]
     by_norm: dict[str, str] = {}
     for col in actual_cols:
@@ -347,7 +344,78 @@ def _resolve_ledger_columns(con: duckdb.DuckDBPyConnection) -> dict[str, str | N
                 found = by_norm[alias]
                 break
         resolved[canonical] = found
-    return resolved
+    # The ClickHouse case table always carries every canonical column; drop the ones the source file lacked.
+    missing = set((getattr(con, "ledger_profile", None) or {}).get("missing_columns", []))
+    return {k: (None if v in missing else v) for k, v in resolved.items()}
+
+
+# person_screen ledger key -> canonical ClickHouse ledger column (forensics.case_schema.LEDGER_FIELDS).
+_CANONICAL_LEDGER_COLUMNS: dict[str, str] = {
+    "entry_number": "Entry number",
+    "posting_date": "Posting date",
+    "source": "Source",
+    "document_number": "Document number",
+    "memo": "Memo",
+    "account": "Account",
+    "debit": "Debit",
+    "credit": "Credit",
+    "preparer": "Preparer",
+    "approver": "Approver",
+    "preparer_id": "Preparer ID",
+    "approver_id": "Approver ID",
+    "status": "Status",
+    "company": "Company",
+}
+_FALLBACK_HEADER_SCAN_LINES = 32
+
+
+def _open_tolerant_ledger(ledger_path: Path) -> tuple[Any, dict[str, str | None]]:
+    """Load a ledger whose headers only person_screen's alias map resolves into a ClickHouse case table.
+
+    The file is rewritten once with canonical header names (unresolved columns dropped, absent
+    required columns left empty) so ``ch_engine`` applies its usual date, amount and NULL rules.
+    """
+    import csv
+    import gzip
+
+    from forensics.case_schema import REQUIRED_LEDGER_FIELDS
+    from forensics.ch_engine import open_ledger_connection
+
+    opener = gzip.open if ledger_path.suffix == ".gz" else open
+    with opener(ledger_path, "rt", encoding="utf-8-sig", newline="") as fh:
+        rows = list(csv.reader(fh))
+
+    header_idx, positions = 0, {}
+    for i, row in enumerate(rows[:_FALLBACK_HEADER_SCAN_LINES]):
+        by_norm: dict[str, int] = {}
+        for pos, col in enumerate(row):
+            nk = _norm_key(col)
+            if nk and nk not in by_norm:
+                by_norm[nk] = pos
+        found = {
+            key: next(by_norm[a] for a in aliases if a in by_norm)
+            for key, aliases in _LEDGER_COL_ALIASES.items()
+            if any(a in by_norm for a in aliases)
+        }
+        if "entry_number" in found:
+            header_idx, positions = i, found
+            break
+
+    out_cols = [_CANONICAL_LEDGER_COLUMNS[k] for k in positions]
+    out_cols += sorted(REQUIRED_LEDGER_FIELDS - set(out_cols))
+    src_pos = list(positions.values())
+    with tempfile.TemporaryDirectory(prefix="ps_ledger_") as tmp:
+        canon_path = Path(tmp) / "ledger.csv"
+        with canon_path.open("w", encoding="utf-8", newline="") as out:
+            writer = csv.writer(out)
+            writer.writerow(out_cols)
+            pad = [""] * (len(out_cols) - len(src_pos))
+            for row in rows[header_idx + 1:]:
+                if row:
+                    writer.writerow([row[p] if p < len(row) else "" for p in src_pos] + pad)
+        con = open_ledger_connection(canon_path)
+    col_map = {k: (_CANONICAL_LEDGER_COLUMNS[k] if k in positions else None) for k in _LEDGER_COL_ALIASES}
+    return con, col_map
 
 
 def _load_tolerant_context(dataset_dir: str | Path) -> tuple[ReconcilerContext, dict[str, str | None]]:
@@ -363,38 +431,7 @@ def _load_tolerant_context(dataset_dir: str | Path) -> tuple[ReconcilerContext, 
     # Fallback tolerant loader when ledger headers differ from Practice defaults
     resolved = resolve_dataset_dir(dataset_dir)
     ledger_path = find_ledger_file(resolved)
-    con = duckdb.connect(database=":memory:")
-    sql_path = str(ledger_path).replace("'", "''")
-    con.execute(
-        f"CREATE TABLE ledger AS SELECT * FROM read_csv_auto('{sql_path}', sample_size={DUCKDB_CSV_SAMPLE_SIZE})"
-    )
-    col_map = _resolve_ledger_columns(con)
-
-    # Normalize resolved date & debit/credit columns if present
-    types = {str(r[0]): str(r[1]).upper() for r in con.execute("DESCRIBE ledger").fetchall()}
-    pd_col = col_map.get("posting_date")
-    if pd_col and not types.get(pd_col, "").startswith(("DATE", "TIMESTAMP")):
-        q_pd = _quote_ident(pd_col)
-        best_fmt, best_ok = None, -1
-        for fmt in ("%Y-%m-%d", "%m/%d/%Y", "%d/%m/%Y", "%d.%m.%Y", "%Y/%m/%d"):
-            ok = con.execute(
-                f"SELECT COUNT(*) FROM ledger WHERE try_strptime(TRIM(CAST({q_pd} AS VARCHAR)), '{fmt}') IS NOT NULL"
-            ).fetchone()[0]
-            if ok > best_ok:
-                best_fmt, best_ok = fmt, ok
-        if best_fmt and best_ok > 0:
-            con.execute(
-                f"ALTER TABLE ledger ALTER {q_pd} TYPE DATE "
-                f"USING CAST(try_strptime(TRIM(CAST({q_pd} AS VARCHAR)), '{best_fmt}') AS DATE)"
-            )
-    for amt_key in ("debit", "credit"):
-        ac = col_map.get(amt_key)
-        if ac and not any(t in types.get(ac, "") for t in ("DOUBLE", "DECIMAL", "FLOAT", "INT", "REAL", "NUMERIC")):
-            q_ac = _quote_ident(ac)
-            con.execute(
-                f"ALTER TABLE ledger ALTER {q_ac} TYPE DOUBLE "
-                f"USING TRY_CAST(REPLACE(REPLACE(REPLACE(TRIM(CAST({q_ac} AS VARCHAR)), ',', ''), '$', ''), '€', '') AS DOUBLE)"
-            )
+    con, col_map = _open_tolerant_ledger(ledger_path)
 
     records_dir = resolved / "records"
     csv_tables: dict[str, list[dict[str, str]]] = {}
@@ -818,8 +855,8 @@ def _cap_entries(entries: list[str], limit: int = PERSON_SCREEN_MAX_ENTRIES_PER_
 # ---------------------------------------------------------------------------
 
 
-def _materialize_entries_table(con: duckdb.DuckDBPyConnection, col_map: dict[str, str | None]) -> None:
-    """Create a fast per-entry DuckDB TEMP table ``_ps_entries`` in a single pass."""
+def _materialize_entries_table(con: Any, col_map: dict[str, str | None]) -> None:
+    """Create a fast per-entry ClickHouse temporary table ``_ps_entries`` in a single pass."""
     q_en = _quote_ident(col_map["entry_number"])
     q_pd = _quote_ident(col_map["posting_date"]) if col_map.get("posting_date") else "NULL"
     q_src = _quote_ident(col_map["source"]) if col_map.get("source") else "''"
@@ -833,10 +870,10 @@ def _materialize_entries_table(con: duckdb.DuckDBPyConnection, col_map: dict[str
     q_pid = _quote_ident(col_map["preparer_id"]) if col_map.get("preparer_id") else "''"
     q_aid = _quote_ident(col_map["approver_id"]) if col_map.get("approver_id") else "''"
 
-    con.execute("DROP TABLE IF EXISTS _ps_entries")
+    con.execute("DROP TEMPORARY TABLE IF EXISTS _ps_entries")
     con.execute(
         f"""
-        CREATE TEMP TABLE _ps_entries AS
+        CREATE TEMPORARY TABLE _ps_entries ENGINE = Memory AS
         SELECT
             CAST({q_en} AS VARCHAR) AS entry_number,
             MIN({q_pd}) AS posting_date,
@@ -850,19 +887,19 @@ def _materialize_entries_table(con: duckdb.DuckDBPyConnection, col_map: dict[str
             CASE
                 WHEN MAX(CASE WHEN CAST({q_acct} AS VARCHAR) ILIKE '%AR %'
                                 OR CAST({q_acct} AS VARCHAR) ILIKE '%Accounts receivable%' THEN 1 ELSE 0 END) = 1
-                     AND LOWER(COALESCE(MIN(CAST({q_src} AS VARCHAR)), '')) = 'sales'
+                     AND lowerUTF8(COALESCE(MIN(CAST({q_src} AS VARCHAR)), '')) = 'sales'
                 THEN MAX(CASE WHEN CAST({q_acct} AS VARCHAR) ILIKE '%AR %'
                                 OR CAST({q_acct} AS VARCHAR) ILIKE '%Accounts receivable%'
-                              THEN COALESCE(TRY_CAST({q_dr} AS DOUBLE), 0.0) + COALESCE(TRY_CAST({q_cr} AS DOUBLE), 0.0)
+                              THEN COALESCE(accurateCastOrNull({q_dr}, 'Float64'), 0.0) + COALESCE(accurateCastOrNull({q_cr}, 'Float64'), 0.0)
                               ELSE 0.0 END)
                 ELSE GREATEST(
-                    SUM(COALESCE(TRY_CAST({q_dr} AS DOUBLE), 0.0)),
-                    SUM(COALESCE(TRY_CAST({q_cr} AS DOUBLE), 0.0))
+                    SUM(COALESCE(accurateCastOrNull({q_dr}, 'Float64'), 0.0)),
+                    SUM(COALESCE(accurateCastOrNull({q_cr}, 'Float64'), 0.0))
                 )
             END AS amount,
             CASE
-                WHEN LOWER(COALESCE(MIN(CAST({q_memo} AS VARCHAR)), '')) LIKE '%opening balance%'
-                 AND LOWER(COALESCE(MIN(CAST({q_memo} AS VARCHAR)), '')) LIKE '%carried forward%'
+                WHEN lowerUTF8(COALESCE(MIN(CAST({q_memo} AS VARCHAR)), '')) LIKE '%opening balance%'
+                 AND lowerUTF8(COALESCE(MIN(CAST({q_memo} AS VARCHAR)), '')) LIKE '%carried forward%'
                 THEN TRUE ELSE FALSE
             END AS is_opening
         FROM ledger
@@ -1402,7 +1439,7 @@ def run_person_screen(
             WHERE NOT is_opening
               AND (
                   (preparer_id <> '' AND preparer_id = approver_id)
-                  OR (preparer_id = '' AND preparer_name <> '' AND LOWER(preparer_name) = LOWER(approver_name))
+                  OR (preparer_id = '' AND preparer_name <> '' AND lowerUTF8(preparer_name) = lowerUTF8(approver_name))
               )
             ORDER BY posting_date ASC, entry_number ASC
             """
@@ -1493,7 +1530,7 @@ def run_person_screen(
             "sources_used": list(dict.fromkeys([p for p, _ in auth_tables] + [p for p, _ in deleg_tables])),
             "reason": "",
         }
-        # Pre-filter in DuckDB: build temp table of approver rules so Unlimited + 'all' approvers
+        # Pre-filter in ClickHouse: build temp table of approver rules so Unlimited + 'all' approvers
         # are skipped in SQL without scanning 500k clean entries in Python.
         rule_rows: list[tuple[str, str, float, int, str]] = []
         for pk, rec in registry.people.items():
@@ -1505,16 +1542,16 @@ def run_person_screen(
             sc_norm = norm_text(sc) or "own function"
             rule_rows.append((rec.person_id, norm_text(rec.name), lim_num, is_unlim, sc_norm))
 
-        con.execute("DROP TABLE IF EXISTS _ps_appr_rules")
+        con.execute("DROP TEMPORARY TABLE IF EXISTS _ps_appr_rules")
         con.execute(
             """
-            CREATE TEMP TABLE _ps_appr_rules (
+            CREATE TEMPORARY TABLE _ps_appr_rules (
                 person_id VARCHAR,
                 name_norm VARCHAR,
                 base_limit DOUBLE,
                 is_unlimited INTEGER,
                 scope_norm VARCHAR
-            )
+            ) ENGINE = Memory
             """
         )
         if rule_rows:
@@ -1526,7 +1563,7 @@ def run_person_screen(
             """
             SELECT document_number, approver_id, approver_name
             FROM _ps_entries
-            WHERE LOWER(source) IN ('accounts payable', 'ap', 'payables')
+            WHERE lowerUTF8(source) IN ('accounts payable', 'ap', 'payables')
               AND document_number <> ''
               AND (approver_id <> '' OR approver_name <> '')
             """
@@ -1543,12 +1580,12 @@ def run_person_screen(
             FROM _ps_entries e
             JOIN _ps_appr_rules r
               ON (e.approver_id <> '' AND e.approver_id = r.person_id)
-              OR (e.approver_id = '' AND LOWER(TRIM(e.approver_name)) = r.name_norm)
+              OR (e.approver_id = '' AND lowerUTF8(TRIM(e.approver_name)) = r.name_norm)
             WHERE NOT e.is_opening
               AND (
                   (r.is_unlimited = 0 AND e.amount > r.base_limit + {tol})
                   OR r.scope_norm = 'none'
-                  OR (r.scope_norm = 'own function' AND LOWER(e.source) LIKE '%expense%')
+                  OR (r.scope_norm = 'own function' AND lowerUTF8(e.source) LIKE '%expense%')
                   OR (r.scope_norm NOT IN ('all', 'any', 'full', 'unrestricted', 'own function', 'none'))
               )
             """
@@ -1697,22 +1734,22 @@ def run_person_screen(
             # Aggregate by (actor, source, is_self) in SQL first — only inspect violating actor/source combos!
             agg_actions = con.execute(
                 """
-                SELECT 'preparer' AS role, preparer_id, preparer_name, LOWER(source) AS src, COUNT(*) AS cnt, SUM(amount) AS amt
+                SELECT 'preparer' AS role, preparer_id, preparer_name, lowerUTF8(source) AS src, COUNT(*) AS cnt, SUM(amount) AS amt
                 FROM _ps_entries
                 WHERE NOT is_opening AND (preparer_id <> '' OR preparer_name <> '')
                 GROUP BY 2, 3, 4
                 UNION ALL
-                SELECT 'approver' AS role, approver_id, approver_name, LOWER(source) AS src, COUNT(*) AS cnt, SUM(amount) AS amt
+                SELECT 'approver' AS role, approver_id, approver_name, lowerUTF8(source) AS src, COUNT(*) AS cnt, SUM(amount) AS amt
                 FROM _ps_entries
                 WHERE NOT is_opening AND (approver_id <> '' OR approver_name <> '')
                 GROUP BY 2, 3, 4
                 UNION ALL
-                SELECT 'self_approver' AS role, preparer_id, preparer_name, LOWER(source) AS src, COUNT(*) AS cnt, SUM(amount) AS amt
+                SELECT 'self_approver' AS role, preparer_id, preparer_name, lowerUTF8(source) AS src, COUNT(*) AS cnt, SUM(amount) AS amt
                 FROM _ps_entries
                 WHERE NOT is_opening
                   AND (
                       (preparer_id <> '' AND preparer_id = approver_id)
-                      OR (preparer_id = '' AND preparer_name <> '' AND LOWER(preparer_name) = LOWER(approver_name))
+                      OR (preparer_id = '' AND preparer_name <> '' AND lowerUTF8(preparer_name) = lowerUTF8(approver_name))
                   )
                 GROUP BY 2, 3, 4
                 """
@@ -1747,21 +1784,21 @@ def run_person_screen(
             for pk, action_name, actor_role, rid, rname, src_l in violating_combos:
                 req_rights = set(active_access_mapping[action_name]["matched_company_rights"])
                 if actor_role == "preparer":
-                    id_clause = "preparer_id = ?" if rid else "preparer_id = '' AND LOWER(preparer_name) = LOWER(?)"
+                    id_clause = "preparer_id = ?" if rid else "preparer_id = '' AND lowerUTF8(preparer_name) = lowerUTF8(?)"
                 elif actor_role == "approver":
-                    id_clause = "approver_id = ?" if rid else "approver_id = '' AND LOWER(approver_name) = LOWER(?)"
+                    id_clause = "approver_id = ?" if rid else "approver_id = '' AND lowerUTF8(approver_name) = lowerUTF8(?)"
                 else:
                     id_clause = (
                         "preparer_id = ? AND approver_id = preparer_id"
                         if rid
-                        else "preparer_id = '' AND LOWER(preparer_name) = LOWER(?) AND LOWER(approver_name) = LOWER(preparer_name)"
+                        else "preparer_id = '' AND lowerUTF8(preparer_name) = lowerUTF8(?) AND lowerUTF8(approver_name) = lowerUTF8(preparer_name)"
                     )
                 param_val = rid if rid else rname
                 e_rows = con.execute(
                     f"""
                     SELECT entry_number, posting_date, source, memo, amount
                     FROM _ps_entries
-                    WHERE NOT is_opening AND LOWER(source) = ? AND {id_clause}
+                    WHERE NOT is_opening AND lowerUTF8(source) = ? AND {id_clause}
                     ORDER BY amount DESC, entry_number ASC
                     """,
                     [src_l, param_val],
@@ -1817,7 +1854,7 @@ def run_person_screen(
             SELECT entry_number, source, memo, amount
             FROM _ps_entries
             WHERE NOT is_opening
-              AND LOWER(source) NOT IN ('payroll', 'expense claims', 'sales', 'cash receipts', 'inventory', 'bank')
+              AND lowerUTF8(source) NOT IN ('payroll', 'expense claims', 'sales', 'cash receipts', 'inventory', 'bank')
               AND memo <> ''
             """
         ).fetchall()
@@ -1947,8 +1984,8 @@ def run_person_screen(
         FROM _ps_entries
         WHERE NOT is_opening
           AND (
-              LOWER(source) LIKE '%payroll%'
-              OR LOWER(document_number) LIKE 'payslip%'
+              lowerUTF8(source) LIKE '%payroll%'
+              OR lowerUTF8(document_number) LIKE 'payslip%'
           )
         ORDER BY posting_date ASC, entry_number ASC
         """
@@ -2077,10 +2114,10 @@ def run_person_screen(
         }
         # Fast SQL counterparty extraction across external vendor/payee entries (single pass even on 1M lines)
         # Uses generic regexes covering Wire payment, AP pymt, "<Party> inv", and WO-delimited memos.
-        con.execute("DROP TABLE IF EXISTS _ps_cp_raw")
+        con.execute("DROP TEMPORARY TABLE IF EXISTS _ps_cp_raw")
         con.execute(
             r"""
-            CREATE TEMP TABLE _ps_cp_raw AS
+            CREATE TEMPORARY TABLE _ps_cp_raw ENGINE = Memory AS
             WITH extracted AS (
                 SELECT
                     entry_number,
@@ -2095,33 +2132,33 @@ def run_person_screen(
                             WHEN memo ILIKE 'Wire payment%' THEN
                                 regexp_extract(
                                     memo,
-                                    '^Wire payment\s*-\s*(.+?)(?:\s+(?:settlement of account|settlement instalment|per agreement|monthly retainer|membership dues|service fee|relocation allowance|payroll withholdings|sales tax|property tax|rent|premium|settlement|retainer|instalment|deposit|advance|refund|reimbursement|distribution|dividend|purchase of)\b|$)',
-                                    1, 'i'
+                                    '(?i)^Wire payment\s*-\s*(.+?)(?:\s+(?:settlement of account|settlement instalment|per agreement|monthly retainer|membership dues|service fee|relocation allowance|payroll withholdings|sales tax|property tax|rent|premium|settlement|retainer|instalment|deposit|advance|refund|reimbursement|distribution|dividend|purchase of)\b|$)',
+                                    1
                                 )
                             WHEN memo ILIKE 'AP pymt%' THEN
-                                regexp_extract(memo, '^AP\s+pymt\s*-\s*(.+?)\s+inv\b', 1, 'i')
-                            WHEN memo ILIKE '% inv %' AND LOWER(source) IN ('accounts payable', 'ap', 'payables') THEN
-                                regexp_extract(memo, '^(.+?)\s+inv\s+\S+', 1, 'i')
+                                regexp_extract(memo, '(?i)^AP\s+pymt\s*-\s*(.+?)\s+inv\b', 1)
+                            WHEN memo ILIKE '% inv %' AND lowerUTF8(source) IN ('accounts payable', 'ap', 'payables') THEN
+                                regexp_extract(memo, '(?i)^(.+?)\s+inv\s+\S+', 1)
                             WHEN memo LIKE '% | %' THEN
-                                regexp_extract(memo, '^(?:Settlement\s+|Guarantee advance\s+)?[^|]+\|\s*([^|]+?)\s*\|', 1, 'i')
+                                regexp_extract(memo, '(?i)^(?:Settlement\s+|Guarantee advance\s+)?[^|]+\|\s*([^|]+?)\s*\|', 1)
                             WHEN memo LIKE '% / %' THEN
-                                regexp_extract(memo, '^(?:Settlement\s+|Guarantee advance\s+)?([^/]+?)\s*/', 1, 'i')
-                            WHEN memo ~ 'WO-[0-9]+.*-\s+' THEN
-                                regexp_extract(memo, 'WO-[0-9]+[^-]*-\s*(.+)$', 1, 'i')
-                            WHEN memo ~ '\(WO-[0-9]+\)\s+' THEN
-                                regexp_extract(memo, '\(WO-[0-9]+\)\s*(.+)$', 1, 'i')
+                                regexp_extract(memo, '(?i)^(?:Settlement\s+|Guarantee advance\s+)?([^/]+?)\s*/', 1)
+                            WHEN match(memo, '^(?:WO-[0-9]+.*-\s+)$') THEN
+                                regexp_extract(memo, '(?i)WO-[0-9]+[^-]*-\s*(.+)$', 1)
+                            WHEN match(memo, '^(?:\(WO-[0-9]+\)\s+)$') THEN
+                                regexp_extract(memo, '(?i)\(WO-[0-9]+\)\s*(.+)$', 1)
                             ELSE ''
                         END
                     ) AS cp_raw
                 FROM _ps_entries
                 WHERE NOT is_opening
-                  AND LOWER(source) NOT IN ('payroll', 'expense claims', 'bank', 'inventory', 'sales', 'cash receipts')
-                  AND LOWER(memo) NOT LIKE '%monthly payroll%'
-                  AND LOWER(memo) NOT LIKE '%tug overtime%'
-                  AND LOWER(memo) NOT LIKE '%overtime%'
-                  AND LOWER(memo) NOT LIKE 'accrual -%'
-                  AND LOWER(memo) NOT LIKE 'reclass %'
-                  AND LOWER(memo) NOT LIKE 'reversal of %'
+                  AND lowerUTF8(source) NOT IN ('payroll', 'expense claims', 'bank', 'inventory', 'sales', 'cash receipts')
+                  AND lowerUTF8(memo) NOT LIKE '%monthly payroll%'
+                  AND lowerUTF8(memo) NOT LIKE '%tug overtime%'
+                  AND lowerUTF8(memo) NOT LIKE '%overtime%'
+                  AND lowerUTF8(memo) NOT LIKE 'accrual -%'
+                  AND lowerUTF8(memo) NOT LIKE 'reclass %'
+                  AND lowerUTF8(memo) NOT LIKE 'reversal of %'
             )
             SELECT
                 entry_number,
@@ -2131,9 +2168,9 @@ def run_person_screen(
                 approver_id,
                 approver_name,
                 cp_raw,
-                LOWER(TRIM(regexp_replace(cp_raw, '\s+', ' ', 'g'))) AS cp_norm
+                lowerUTF8(TRIM(regexp_replace(cp_raw, '\s+', ' '))) AS cp_norm
             FROM extracted
-            WHERE cp_raw IS NOT NULL AND LENGTH(TRIM(cp_raw)) >= 3
+            WHERE cp_raw IS NOT NULL AND lengthUTF8(TRIM(cp_raw)) >= 3
             """
         )
 
@@ -2252,7 +2289,7 @@ def run_person_screen(
                         SELECT entry_number, amount
                         FROM _ps_cp_raw
                         WHERE cp_norm = ?
-                          AND ({id_col} = ? OR ({id_col} = '' AND LOWER({nm_col}) = LOWER(?)))
+                          AND ({id_col} = ? OR ({id_col} = '' AND lowerUTF8({nm_col}) = lowerUTF8(?)))
                         ORDER BY amount DESC, entry_number ASC
                         LIMIT ?
                         """,

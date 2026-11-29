@@ -90,7 +90,7 @@ export function TableDocView({
       }
       return Math.max(6, Math.min(26, maxLen));
     });
-    return `34px ${weights.map((weight) => `minmax(0,${weight}fr)`).join(" ")}`;
+    return `40px ${weights.map((weight) => `minmax(0,${weight}fr)`).join(" ")}`;
   }, [view.columns, view.rows]);
 
   const timelineData = useMemo(() => {
@@ -208,7 +208,7 @@ export function TableDocView({
   return (
     <div>
       {metaRows.length > 0 ? (
-        <div className="mb-4 flex flex-col gap-[2px] text-[11.5px] text-ink">
+        <div className="mb-[22px] flex flex-col gap-[3px] text-[13.5px] text-ink">
           {metaRows.map(([key, value], index) => (
             <div key={`${key}-${index}`} className="wrap-anywhere">
               <span className="text-ink-muted">{key}</span>
@@ -221,54 +221,54 @@ export function TableDocView({
 
       {showTimeline && timelineData ? (
         <div>
-          <div role="toolbar" aria-label="Change history filters" className="mb-3 flex flex-wrap items-center gap-2.5">
-            <div className="flex h-[26px] overflow-hidden rounded-[6px] border border-line-strong text-[11.5px]">
+          <div role="toolbar" aria-label="Change history filters" className="mb-4 flex flex-wrap items-center gap-3">
+            <div className="flex h-[30px] overflow-hidden rounded-[7px] border border-line-strong text-[13.5px]">
               <button
                 type="button"
                 onClick={() => setActorFilter("all")}
                 aria-pressed={actorFilter === "all"}
-                className={`flex cursor-pointer items-center gap-1 border-none px-2 whitespace-nowrap transition-colors ${
+                className={`flex cursor-pointer items-center gap-[6px] border-none px-[10px] whitespace-nowrap transition-colors ${
                   actorFilter === "all" ? "bg-selected text-ink" : "bg-paper text-ink-3 hover:text-ink"
                 }`}
               >
                 All changes
-                <span className="font-mono text-[10.5px] text-ink-muted tabular-nums">{timelineData.allCount}</span>
+                <span className="font-mono text-[12px] text-ink-muted tabular-nums">{timelineData.allCount}</span>
               </button>
               {lead.named_actor ? (
                 <button
                   type="button"
                   onClick={() => setActorFilter("actor")}
                   aria-pressed={actorFilter === "actor"}
-                  className={`flex cursor-pointer items-center gap-1 border-l border-line-strong px-2 whitespace-nowrap transition-colors ${
+                  className={`flex cursor-pointer items-center gap-[6px] border-l border-line-strong px-[10px] whitespace-nowrap transition-colors ${
                     actorFilter === "actor" ? "bg-selected text-ink" : "bg-paper text-ink-3 hover:text-ink"
                   }`}
                 >
                   By {timelineData.lastName}
-                  <span className="font-mono text-[10.5px] text-ink-muted tabular-nums">{timelineData.actorCount}</span>
+                  <span className="font-mono text-[12px] text-ink-muted tabular-nums">{timelineData.actorCount}</span>
                 </button>
               ) : null}
             </div>
 
-            <label className="flex cursor-pointer items-center gap-1 text-[11.5px] whitespace-nowrap text-ink-2">
+            <label className="flex cursor-pointer items-center gap-[6px] text-[13.5px] whitespace-nowrap text-ink-2">
               <input
                 type="checkbox"
                 checked={showLedger}
                 onChange={() => setShowLedger((prev) => !prev)}
-                className="m-0 h-[12px] w-[12px] accent-ink"
+                className="m-0 h-[14px] w-[14px] accent-ink"
               />
               Ledger postings
             </label>
 
-            <div className="ml-auto flex h-[26px] overflow-hidden rounded-[6px] border border-line-strong">
+            <div className="ml-auto flex h-[30px] overflow-hidden rounded-[7px] border border-line-strong">
               <button
                 type="button"
                 onClick={() => setViewMode("timeline")}
                 aria-label="Timeline view"
                 title="Timeline view"
                 aria-pressed={true}
-                className="grid w-[26px] cursor-pointer place-items-center border-none bg-selected text-ink"
+                className="grid w-8 cursor-pointer place-items-center border-none bg-selected text-ink"
               >
-                <ListTree size={12.5} aria-hidden="true" />
+                <ListTree size={14} aria-hidden="true" />
               </button>
               <button
                 type="button"
@@ -276,21 +276,21 @@ export function TableDocView({
                 aria-label="Table view"
                 title="Table view"
                 aria-pressed={false}
-                className="grid w-[26px] cursor-pointer place-items-center border-l border-line-strong bg-paper text-ink-4 hover:text-ink"
+                className="grid w-8 cursor-pointer place-items-center border-l border-line-strong bg-paper text-ink-4 hover:text-ink"
               >
-                <Table2 size={12.5} aria-hidden="true" />
+                <Table2 size={14} aria-hidden="true" />
               </button>
             </div>
           </div>
 
           {view.truncated ? (
-            <p className="m-0 mb-3 bg-warn-bg px-2.5 py-1.5 text-[11.5px] text-warn text-pretty">
+            <p className="m-0 mb-[18px] bg-warn-bg px-3 py-2 text-[13.5px] text-warn text-pretty">
               Showing the first {view.rows.length} rows only. Quotes beyond that point are not visible here.
             </p>
           ) : null}
 
           {view.rows.length === 0 ? (
-            <p className="m-0 mb-3 max-w-[400px] text-[12px] text-ink-2 text-pretty">
+            <p className="m-0 mb-4 max-w-[440px] text-[14px] text-ink-2 text-pretty">
               No change was logged for this entry. That shows nothing was recorded after posting; it does not prove
               nothing was edited.
             </p>
@@ -300,7 +300,7 @@ export function TableDocView({
             {timelineData.events.map(({ event, index, firstOfDay, dayLabel, hasSep }) => {
               const isFirst = index === 0;
               const isLast = index === timelineData.events.length - 1;
-              const dotTop = hasSep ? "17px" : "12px";
+              const dotTop = hasSep ? "20px" : "15px";
 
               if (event.kind === "change") {
                 const isActiveQuote = activeQuoteIndex !== null && event.quoteIndices.includes(activeQuoteIndex);
@@ -311,64 +311,64 @@ export function TableDocView({
                   <div
                     key={`change-${event.rowIndex}`}
                     data-quote-index={hasQuotes ? event.quoteIndices.join(" ") : undefined}
-                    className={`-ml-[4px] grid grid-cols-[40px_18px_minmax(0,1fr)] ${
+                    className={`-ml-[6px] grid grid-cols-[46px_20px_minmax(0,1fr)] ${
                       isActiveQuote ? "bg-rose-row shadow-[inset_0_0_0_1px_var(--color-rose-ink)]" : ""
                     }`}
                   >
                     <span
-                      className={`flex flex-col items-end gap-[1px] pr-1.5 leading-[1.35] ${
-                        hasSep ? "border-t border-line-soft pt-[12px]" : "pt-[8px]"
+                      className={`flex flex-col items-end gap-[1px] pr-2 leading-[1.35] ${
+                        hasSep ? "border-t border-line-soft pt-[15px]" : "pt-[10px]"
                       }`}
                     >
                       {firstOfDay ? (
-                        <span className="text-[11px] font-semibold whitespace-nowrap text-ink">{dayLabel}</span>
+                        <span className="text-[12.5px] font-semibold whitespace-nowrap text-ink">{dayLabel}</span>
                       ) : null}
-                      <span className="font-mono text-[10.5px] text-ink-4 tabular-nums">{timeLabel}</span>
+                      <span className="font-mono text-[12px] text-ink-4 tabular-nums">{timeLabel}</span>
                     </span>
 
                     <span className="relative" aria-hidden="true">
                       <span
-                        className="absolute left-[8.5px] w-px bg-line-strong"
+                        className="absolute left-[9.5px] w-px bg-line-strong"
                         style={{
-                          top: isFirst ? "15px" : "0",
-                          bottom: isLast ? "calc(100% - 15px)" : "0",
+                          top: isFirst ? "18px" : "0",
+                          bottom: isLast ? "calc(100% - 18px)" : "0",
                         }}
                       />
                       <span
                         className={
                           event.isNamedActor
-                            ? "absolute left-[4.5px] box-border h-[9px] w-[9px] rounded-full bg-rose-ink"
-                            : "absolute left-[5.5px] box-border h-[7px] w-[7px] rounded-full border-[1.5px] border-ink-muted bg-paper"
+                            ? "absolute left-[5px] box-border h-[10px] w-[10px] rounded-full bg-rose-ink"
+                            : "absolute left-[6px] box-border h-2 w-2 rounded-full border-[1.5px] border-ink-muted bg-paper"
                         }
                         style={{ top: dotTop }}
                       />
                     </span>
 
                     <span
-                      className={`min-w-0 pr-3 pb-3 pl-[5px] ${
-                        hasSep ? "border-t border-line-soft pt-[11px]" : "pt-[7px]"
+                      className={`min-w-0 pr-[14px] pb-[14px] pl-[6px] ${
+                        hasSep ? "border-t border-line-soft pt-[14px]" : "pt-[9px]"
                       }`}
                     >
-                      <span className="flex flex-wrap items-baseline gap-1.5">
-                        <span className="text-[12.5px] font-semibold text-ink">{event.who.name}</span>
+                      <span className="flex flex-wrap items-baseline gap-2">
+                        <span className="text-[14px] font-semibold text-ink">{event.who.name}</span>
                         {event.who.id ? (
-                          <span className="font-mono text-[11px] text-ink-4">#{event.who.id}</span>
+                          <span className="font-mono text-[12.5px] text-ink-4">#{event.who.id}</span>
                         ) : null}
                         {event.isNamedActor ? (
-                          <span className="rounded-[4px] bg-rose-row px-1.5 py-[1px] text-[11px] whitespace-nowrap text-rose-ink">
+                          <span className="rounded-[4px] bg-rose-row px-[6px] py-[1px] text-[12.5px] whitespace-nowrap text-rose-ink">
                             Proven actor
                           </span>
                         ) : null}
                       </span>
 
-                      <span className="mt-[1px] block text-[11.5px] text-ink-3">
+                      <span className="mt-[1px] block text-[13.5px] text-ink-3">
                         {event.oldEmpty ? "Set" : "Changed"}{" "}
                         <span className="font-medium text-ink">{event.field}</span>
                         {event.record ? ` · ${event.record}` : ""}
                       </span>
 
-                      <span className="mt-1.5 grid grid-cols-[42px_minmax(0,1fr)] gap-y-0.5 rounded-[5px] bg-hover px-2 py-1.5 text-[11px] leading-[1.45]">
-                        <span className="text-[11px] text-ink-muted">Before</span>
+                      <span className="mt-2 grid grid-cols-[50px_minmax(0,1fr)] gap-y-1 rounded-[5px] bg-hover px-[10px] py-2 text-[12.5px] leading-[1.45]">
+                        <span className="text-[12.5px] text-ink-muted">Before</span>
                         <span className="font-mono wrap-anywhere">
                           {event.oldEmpty ? (
                             <span className="font-sans italic text-ink-muted">empty</span>
@@ -382,7 +382,7 @@ export function TableDocView({
                             </>
                           )}
                         </span>
-                        <span className="text-[11px] text-ink-muted">After</span>
+                        <span className="text-[12.5px] text-ink-muted">After</span>
                         <span className="font-mono wrap-anywhere text-ink">
                           <span>{event.diff.prefix}</span>
                           <span className="bg-ok-bg text-ok">{event.diff.added}</span>
@@ -391,8 +391,8 @@ export function TableDocView({
                       </span>
 
                       {event.tieText ? (
-                        <span className="mt-1.5 flex items-start gap-[5px] text-[11.5px] leading-[1.4] text-rose-ink">
-                          <Link2 size={11.5} className="mt-[2px] shrink-0" aria-hidden="true" />
+                        <span className="mt-[7px] flex items-start gap-[6px] text-[13px] leading-[1.4] text-rose-ink">
+                          <Link2 size={13} className="mt-[2px] shrink-0" aria-hidden="true" />
                           <span className="text-pretty">{event.tieText}</span>
                         </span>
                       ) : null}
@@ -418,49 +418,49 @@ export function TableDocView({
                         }
                       : undefined
                   }
-                  className={`-ml-[4px] grid grid-cols-[40px_18px_minmax(0,1fr)] ${
+                  className={`-ml-[6px] grid grid-cols-[46px_20px_minmax(0,1fr)] ${
                     clickable ? "cursor-pointer hover:bg-hover/60" : ""
                   }`}
                 >
                   <span
-                    className={`flex flex-col items-end gap-[1px] pr-1.5 leading-[1.35] ${
-                      hasSep ? "border-t border-line-soft pt-[12px]" : "pt-[8px]"
+                    className={`flex flex-col items-end gap-[1px] pr-2 leading-[1.35] ${
+                      hasSep ? "border-t border-line-soft pt-[15px]" : "pt-[10px]"
                     }`}
                   >
                     {firstOfDay ? (
-                      <span className="text-[11px] font-semibold whitespace-nowrap text-ink">{dayLabel}</span>
+                      <span className="text-[12.5px] font-semibold whitespace-nowrap text-ink">{dayLabel}</span>
                     ) : null}
                   </span>
 
                   <span className="relative" aria-hidden="true">
                     <span
-                      className="absolute left-[8.5px] w-px bg-line-strong"
+                      className="absolute left-[9.5px] w-px bg-line-strong"
                       style={{
-                        top: isFirst ? "15px" : "0",
-                        bottom: isLast ? "calc(100% - 15px)" : "0",
+                        top: isFirst ? "18px" : "0",
+                        bottom: isLast ? "calc(100% - 18px)" : "0",
                       }}
                     />
                     <span
-                      className="absolute left-[5.5px] box-border h-[7px] w-[7px] rounded-[1px] bg-ink-faint"
+                      className="absolute left-[6px] box-border h-2 w-2 rounded-[1px] bg-ink-faint"
                       style={{ top: dotTop }}
                     />
                   </span>
 
                   <span
-                    className={`min-w-0 pr-3 pb-3 pl-[5px] ${
-                      hasSep ? "border-t border-line-soft pt-[11px]" : "pt-[7px]"
+                    className={`min-w-0 pr-[14px] pb-[14px] pl-[6px] ${
+                      hasSep ? "border-t border-line-soft pt-[14px]" : "pt-[9px]"
                     }`}
                   >
-                    <span className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
-                      <span className="shrink-0 text-[12.5px] font-semibold text-ink">Ledger posting</span>
-                      <span className="shrink-0 font-mono text-[11px] whitespace-nowrap text-ink-4">
+                    <span className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                      <span className="shrink-0 text-[14px] font-semibold text-ink">Ledger posting</span>
+                      <span className="shrink-0 font-mono text-[12.5px] whitespace-nowrap text-ink-4">
                         {event.entry.entry_number}
                       </span>
-                      <span className="ml-auto shrink-0 font-mono text-[11.5px] whitespace-nowrap text-ink tabular-nums">
+                      <span className="ml-auto shrink-0 font-mono text-[13px] whitespace-nowrap text-ink tabular-nums">
                         {formatUsd(event.entry.amount)}
                       </span>
                     </span>
-                    <span className="mt-[1px] block text-[11.5px] text-ink-3 wrap-anywhere">{event.entry.memo}</span>
+                    <span className="mt-[1px] block text-[13.5px] text-ink-3 wrap-anywhere">{event.entry.memo}</span>
                   </span>
                 </div>
               );
@@ -470,17 +470,17 @@ export function TableDocView({
       ) : null}
 
       {showChangeHistoryTableToggle ? (
-        <div className="mb-3 flex">
-          <div className="ml-auto flex h-[26px] overflow-hidden rounded-[6px] border border-line-strong">
+        <div className="mb-[14px] flex">
+          <div className="ml-auto flex h-[30px] overflow-hidden rounded-[7px] border border-line-strong">
             <button
               type="button"
               onClick={() => setViewMode("timeline")}
               aria-label="Timeline view"
               title="Timeline view"
               aria-pressed={false}
-              className="grid w-[26px] cursor-pointer place-items-center border-none bg-paper text-ink-4 hover:text-ink"
+              className="grid w-8 cursor-pointer place-items-center border-none bg-paper text-ink-4 hover:text-ink"
             >
-              <ListTree size={12.5} aria-hidden="true" />
+              <ListTree size={14} aria-hidden="true" />
             </button>
             <button
               type="button"
@@ -488,16 +488,16 @@ export function TableDocView({
               aria-label="Table view"
               title="Table view"
               aria-pressed={true}
-              className="grid w-[26px] cursor-pointer place-items-center border-l border-line-strong bg-selected text-ink"
+              className="grid w-8 cursor-pointer place-items-center border-l border-line-strong bg-selected text-ink"
             >
-              <Table2 size={12.5} aria-hidden="true" />
+              <Table2 size={14} aria-hidden="true" />
             </button>
           </div>
         </div>
       ) : null}
 
       {!showTimeline && view.truncated ? (
-        <p className="m-0 mb-3 bg-warn-bg px-2.5 py-1.5 text-[11.5px] text-warn text-pretty">
+        <p className="m-0 mb-[18px] bg-warn-bg px-3 py-2 text-[13.5px] text-warn text-pretty">
           Showing the first {view.rows.length} rows only. Quotes beyond that point are not visible here.
         </p>
       ) : null}
@@ -518,7 +518,7 @@ export function TableDocView({
               <div
                 key={rowIndex}
                 data-quote-index={hasMatch ? matchedQuotes.join(" ") : undefined}
-                className={`grid grid-cols-[minmax(0,1fr)] border-t border-line-faint px-2.5 py-2.5 ${
+                className={`grid grid-cols-[minmax(0,1fr)] border-t border-line-faint px-3 py-[13px] ${
                   hasMatch ? "bg-rose-row" : ""
                 } ${
                   isActive
@@ -529,11 +529,11 @@ export function TableDocView({
                 }`}
               >
                 <span className="min-w-0">
-                  <span className="block text-[12px] font-medium leading-[1.45] text-ink wrap-anywhere">
+                  <span className="block text-[14px] font-medium leading-[1.5] text-ink wrap-anywhere">
                     <HighlightedText text={headText} quotes={quotes} activeQuoteIndex={activeQuoteIndex} inline />
                   </span>
                   {pairs.length > 0 ? (
-                    <span className="mt-[2px] flex flex-wrap gap-x-3.5 gap-y-[2px] text-[11.5px] leading-[1.45]">
+                    <span className="mt-[3px] flex flex-wrap gap-x-[18px] gap-y-[2px] text-[13.5px] leading-[1.5]">
                       {pairs.map((pair, pairIndex) => (
                         <span key={pairIndex} className="wrap-anywhere text-ink">
                           <span className="text-ink-muted">{pair.key}</span>{" "}
@@ -557,7 +557,7 @@ export function TableDocView({
       {showAsTable ? (
         <div>
           <div
-            className="grid gap-x-2.5 border-t border-ink border-b border-card-border py-1.5 text-[11px] text-ink-3"
+            className="grid gap-x-3 border-t border-ink border-b border-card-border py-2 text-[12.5px] text-ink-3"
             style={{ gridTemplateColumns: colTemplate }}
           >
             <span />
@@ -576,7 +576,7 @@ export function TableDocView({
               <div
                 key={rowIndex}
                 data-quote-index={hasMatch ? matchedQuotes.join(" ") : undefined}
-                className={`grid gap-x-2.5 border-b border-line-faint py-1.5 text-[11.5px] leading-[1.45] ${
+                className={`grid gap-x-3 border-b border-line-faint py-[9px] text-[13px] leading-[1.45] ${
                   hasMatch ? "bg-rose-row" : ""
                 } ${
                   isActive
@@ -588,7 +588,7 @@ export function TableDocView({
                 style={{ gridTemplateColumns: colTemplate }}
               >
                 <span
-                  className={`text-center font-mono text-[11px] tabular-nums ${
+                  className={`text-center font-mono text-[12.5px] tabular-nums ${
                     hasMatch ? "text-rose-ink" : "text-ink-faint"
                   }`}
                 >
@@ -606,7 +606,7 @@ export function TableDocView({
       ) : null}
 
       {!showTimeline && view.rows.length === 0 ? (
-        <p className="m-0 text-[12px] text-ink-3">The file has a header and no rows.</p>
+        <p className="m-0 text-[14px] text-ink-3">The file has a header and no rows.</p>
       ) : null}
     </div>
   );

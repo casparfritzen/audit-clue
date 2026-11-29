@@ -446,12 +446,12 @@ def _reset_caches(raw_data_dir: Path) -> None:
     records_parser.RAW_DATA_DIR = raw_data_dir
     sql_engine.RAW_DATA_DIR = raw_data_dir
     records_parser._RECORDS_CACHE.clear()
-    for con in sql_engine._DUCKDB_CACHE.values():
+    for con in sql_engine._CONNECTION_CACHE.values():
         try:
             con.close()
         except Exception:
             pass
-    sql_engine._DUCKDB_CACHE.clear()
+    sql_engine._CONNECTION_CACHE.clear()
     gc.collect()
 
 
@@ -479,7 +479,7 @@ def profile_full_scan(raw_data_dir: Path, dataset: str) -> dict[str, Any]:
         return result
 
     _run_stage("parse_records", records_parser.load_records, dataset, True)
-    _run_stage("load_duckdb", sql_engine.get_duckdb_connection, dataset)
+    _run_stage("load_case_database", sql_engine.get_ledger_connection, dataset)
     ctx, cur = _run_stage("build_context", detectors._build_context, dataset)
 
     suspects: list[Any] = []
@@ -580,7 +580,7 @@ def _print_report(title: str, report: dict[str, Any]) -> None:
 
 
 def _normalize_leads_for_diff(items: list[dict[str, Any]], *, is_cleared: bool = False) -> list[dict[str, Any]]:
-    """Canonicalize lead dicts for deterministic equality checks across DuckDB thread schedules."""
+    """Canonicalize lead dicts for deterministic equality checks across scanner thread schedules."""
     out: list[dict[str, Any]] = []
     for item in items:
         copy = dict(item)

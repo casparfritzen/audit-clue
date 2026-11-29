@@ -68,7 +68,7 @@ export function EntriesTable({ dataset, lead, pendingPull, pbcLocked, initialOpe
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-paper">
-      <div className="flex min-h-[42px] shrink-0 flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 text-[12px] text-ink-3">
+      <div className="flex min-h-[54px] shrink-0 flex-wrap items-center gap-x-4 gap-y-1 px-5 py-[10px] text-[14px] leading-[1.45] text-ink-3">
         <span className="min-w-0 flex-1 wrap-anywhere">
           {summaryPrefix}
           {signalText ? ` · ${signalText}` : ""}
@@ -84,21 +84,21 @@ export function EntriesTable({ dataset, lead, pendingPull, pbcLocked, initialOpe
       </div>
 
       {ordered.length === 0 ? (
-        <div className="border-t border-line px-4 py-5 text-[12px] text-ink-3">
+        <div className="border-t border-line px-5 py-6 text-[14px] text-ink-3">
           The server listed no Entry numbers for this scheme.
         </div>
       ) : (
         <div className="min-h-0 flex-1 overflow-auto">
           <div className="min-w-[972px]">
           <div
-            className={`sticky top-0 z-[2] grid ${GRID_COLS} h-[32px] items-center border-y border-line bg-paper text-[12px] text-ink-3`}
+            className={`sticky top-0 z-[2] grid ${GRID_COLS} h-10 items-center border-y border-line bg-paper text-[14px] text-ink-3`}
           >
-            <span className="pl-4">Entry</span>
-            <span className="flex h-full items-center border-l border-line px-2.5">Date</span>
-            <span className="flex h-full items-center border-l border-line px-2.5">Memo</span>
-            <span className="flex h-full items-center justify-end border-l border-line px-2.5">Amount</span>
-            <span className="flex h-full items-center border-l border-line px-2.5">Ledger names</span>
-            <span className="flex h-full items-center border-l border-line px-2.5">Documents</span>
+            <span className="pl-5">Entry</span>
+            <span className="flex h-full items-center border-l border-line px-3">Date</span>
+            <span className="flex h-full items-center border-l border-line px-3">Memo</span>
+            <span className="flex h-full items-center justify-end border-l border-line px-3">Amount</span>
+            <span className="flex h-full items-center border-l border-line px-3">Ledger names</span>
+            <span className="flex h-full items-center border-l border-line px-3">Documents</span>
             <span className="h-full border-l border-line" />
           </div>
 
@@ -109,7 +109,8 @@ export function EntriesTable({ dataset, lead, pendingPull, pbcLocked, initialOpe
             const held = entry.pull === "held";
             const isNone = entry.pull === "no_evidence";
             const isPull = !HOSTED_WORKBENCH && !held && !isNone && !pbcLocked;
-            const isLocked = !HOSTED_WORKBENCH && !held && !isNone && pbcLocked;
+            // Hosted builds never pull, but a Final row still states why (v8 §5: "PBC locked").
+            const isLocked = !held && !isNone && pbcLocked && (!HOSTED_WORKBENCH || dataset === "final");
             const pullMeta = PULL_STATE[entry.pull];
             const people = [entry.preparer, entry.approver].filter(Boolean).join(", ");
             const pullLabel = pulling
@@ -125,49 +126,49 @@ export function EntriesTable({ dataset, lead, pendingPull, pbcLocked, initialOpe
                 <div
                   className={`grid ${GRID_COLS} items-stretch ${entry.diagnostic ? "bg-diagnostic" : "bg-transparent"}`}
                 >
-                  <span className="flex flex-col items-start gap-[2px] py-2.5 pr-2 pl-3">
+                  <span className="flex flex-col items-start gap-[3px] py-3 pr-[10px] pl-[14px]">
                     <button
                       type="button"
                       aria-expanded={isOpen}
                       aria-controls={isOpen ? drillId : undefined}
                       onClick={() => toggle(entry.entry_number)}
-                      className="flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 font-mono text-[11.5px] whitespace-nowrap text-ink tabular-nums"
+                      className="flex cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 font-mono text-[13.5px] whitespace-nowrap text-ink tabular-nums"
                     >
                       {isOpen ? (
-                        <ChevronDown size={12} className="shrink-0 text-ink-muted" aria-hidden="true" />
+                        <ChevronDown size={14} className="shrink-0 text-ink-muted" aria-hidden="true" />
                       ) : (
-                        <ChevronRight size={12} className="shrink-0 text-ink-muted" aria-hidden="true" />
+                        <ChevronRight size={14} className="shrink-0 text-ink-muted" aria-hidden="true" />
                       )}
                       {entry.entry_number}
                     </button>
                     {entry.diagnostic ? (
-                      <span className="ml-4 text-[11px] text-warn">Diagnostic entry</span>
+                      <span className="ml-5 text-[13px] text-warn">Diagnostic entry</span>
                     ) : null}
                   </span>
 
-                  <span className="border-l border-line p-2.5 text-[12px] text-ink-body tabular-nums">
+                  <span className="border-l border-line p-3 text-[14px] text-ink-body tabular-nums">
                     {entry.posting_date}
                   </span>
 
-                  <span className="min-w-0 border-l border-line p-2.5">
-                    <span className="block text-[12px] leading-[1.4] text-ink wrap-anywhere">{entry.memo}</span>
-                    <span className="mt-0.5 block text-[11px] text-ink-4 wrap-anywhere">
+                  <span className="min-w-0 border-l border-line p-3">
+                    <span className="block text-[14px] leading-[1.4] text-ink wrap-anywhere">{entry.memo}</span>
+                    <span className="mt-0.5 block text-[13px] text-ink-4 wrap-anywhere">
                       {entry.source}
                       {entry.document_number ? ` · ${entry.document_number}` : ""}
                     </span>
                   </span>
 
-                  <span className="border-l border-line p-2.5 text-right font-mono text-[12px] text-ink tabular-nums">
+                  <span className="border-l border-line p-3 text-right font-mono text-[13.5px] text-ink tabular-nums">
                     {formatUsd(entry.amount)}
                   </span>
 
-                  <span className="min-w-0 border-l border-line p-2.5 text-[11.5px] leading-[1.45] text-ink-4 wrap-anywhere">
+                  <span className="min-w-0 border-l border-line p-3 text-[13.5px] leading-[1.5] text-ink-4 wrap-anywhere">
                     {people || "—"}
                   </span>
 
-                  <span className="border-l border-line p-2.5">
+                  <span className="border-l border-line p-3">
                     <span
-                      className={`inline-flex h-[20px] items-center rounded-[5px] px-[7px] text-[11.5px] whitespace-nowrap ${
+                      className={`inline-flex h-6 items-center rounded-[6px] px-2 text-[14px] whitespace-nowrap ${
                         held ? "bg-ok-bg text-ok" : TONE_BADGE[pullMeta.tone]
                       }`}
                     >
@@ -175,13 +176,13 @@ export function EntriesTable({ dataset, lead, pendingPull, pbcLocked, initialOpe
                     </span>
                   </span>
 
-                  <span className="border-l border-line py-[7px] pr-3 pl-2.5">
+                  <span className="border-l border-line py-[9px] pr-[14px] pl-3">
                     {isPull ? (
                       <button
                         type="button"
                         disabled={busy}
                         onClick={() => onPull(entry.entry_number)}
-                        className={`h-[28px] w-full cursor-pointer rounded-[7px] border-0 text-[12px] font-medium whitespace-nowrap transition-colors disabled:cursor-not-allowed ${
+                        className={`h-[34px] w-full cursor-pointer rounded-[8px] border-0 text-[14px] font-medium whitespace-nowrap transition-colors disabled:cursor-not-allowed ${
                           entry.diagnostic
                             ? "bg-ink text-on-ink hover:bg-ink-hover"
                             : "bg-btn-secondary text-ink hover:bg-btn-secondary-hover"
@@ -196,7 +197,7 @@ export function EntriesTable({ dataset, lead, pendingPull, pbcLocked, initialOpe
                         type="button"
                         disabled={busy}
                         onClick={() => onPull(entry.entry_number)}
-                        className={`h-[28px] w-full cursor-pointer rounded-[7px] border-0 bg-btn-secondary text-[12px] text-ink whitespace-nowrap transition-colors hover:bg-btn-secondary-hover disabled:cursor-not-allowed ${
+                        className={`h-[34px] w-full cursor-pointer rounded-[8px] border-0 bg-btn-secondary text-[14px] text-ink whitespace-nowrap transition-colors hover:bg-btn-secondary-hover disabled:cursor-not-allowed ${
                           busy && !pulling ? "opacity-35" : ""
                         }`}
                       >
@@ -205,11 +206,11 @@ export function EntriesTable({ dataset, lead, pendingPull, pbcLocked, initialOpe
                     ) : null}
 
                     {isLocked ? (
-                      <span className="block pt-[5px] text-[11.5px] text-warn">PBC locked</span>
+                      <span className="block pt-[7px] text-[13.5px] text-warn">PBC locked</span>
                     ) : null}
 
                     {isNone ? (
-                      <span className="block pt-[5px] text-[11.5px] text-ink-muted">Nothing to pull</span>
+                      <span className="block pt-[7px] text-[13.5px] text-ink-muted">Nothing to pull</span>
                     ) : null}
                   </span>
                 </div>

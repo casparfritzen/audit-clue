@@ -1,6 +1,18 @@
-/** Builds a case's catalog from the published release, held documents, and session uploads. */
+/**
+ * Builds a case's catalog from the published release, held documents, session uploads, and the
+ * server-recorded Evidence actions (re-extractions and new versions of held and released files).
+ */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { getLeadDetail } from "../api/client";
+import { describeError, getLeadDetail, postReading } from "../api/client";
+import {
+  listEvidenceHistory,
+  reextractEvidence,
+  uploadEvidenceVersion,
+  validateVersionFile,
+  type EvidenceEvent,
+  type EvidenceSubject,
+} from "../api/evidenceActions";
+import type { IntakeDocument, IntakeDocumentType } from "../api/intake";
 import { listReleasedRecords, type ReleasedRecord } from "../api/releasedEvidence";
 import { HOSTED_WORKBENCH } from "../config";
 import type { DatasetKey, DocMeta, LeadDetail, ReadingQuote } from "../types/contract";
@@ -50,6 +62,7 @@ interface EvidenceUse {
 }
 
 interface HeldReading {
+  leadId: string;
   model: string;
   date: string;
   quotes: ReadingQuote[];
@@ -63,16 +76,38 @@ export interface HeldEvidenceFile {
   meta: DocMeta;
   uses: EvidenceUse[];
   reading: HeldReading | null;
+  /** Server-recorded re-extractions and new versions, oldest first. */
+  events: EvidenceEvent[];
 }
 
-interface ReleasedEvidenceFile {
+export interface ReleasedEvidenceFile {
   kind: "released";
   id: string;
   batchId: string;
   record: ReleasedRecord;
+  events: EvidenceEvent[];
 }
 
-export type EvidenceFile = LocalEvidenceFile | HeldEvidenceFile | ReleasedEvidenceFile;
+/** A replacement uploaded for a held or released file; the original stays unchanged. */
+export interface VersionEvidenceFile {
+  kind: "version";
+  id: string;
+  batchId: string;
+  dataset: DatasetKey;
+  subject: EvidenceSubject;
+  originalName: string;
+  event: EvidenceEvent;
+  document: IntakeDocument;
+}
+
+/** Files the stored-file actions apply to. */
+export type StoredEvidenceFile = HeldEvidenceFile | ReleasedEvidenceFile;
+/** Files with a source view (local parse, held document view, or release preview). */
+export type SourceEvidenceFile = LocalEvidenceFile | StoredEvidenceFile;
+export type EvidenceFile = SourceEvidenceFile | VersionEvidenceFile;
+
+/** What a busy file is doing, so its chip and history say the right verb. */
+export type BusyAction = "extract" | "re-extract" | "version";
 
 export interface EvidenceBatch {
   id: string;
@@ -98,6 +133,7 @@ export function evidenceScopeKey(scope: EvidenceScope): string {
 /** Displays the file's basename and keeps the directory available for search and provenance. */
 export function evidenceFilename(file: EvidenceFile): string {
   if (file.kind === "released") return file.record.path.split("/").at(-1) || file.record.path;
+  if (file.kind === "version") return file.document.filename;
   return file.kind === "held" ? file.meta.filename : file.evidence.file.name;
 }
 
@@ -109,7 +145,7 @@ function heldCatalog(dataset: DatasetKey, details: readonly LeadDetail[]): HeldE
       const id = `held:${meta.document_id}`;
       let file = known.get(id);
       if (!file) {
-        file = { kind: "held", id, batchId: `pbc:${meta.entry_number}`, dataset, meta, uses: [], reading: null };
+        file = { kind: "held", id, batchId: `pbc:${meta.entry_number}`, dataset, meta, uses: [], reading: null, events: [] };
         known.set(id, file);
       }
       const reading = detail.reading;
@@ -121,7 +157,7 @@ function heldCatalog(dataset: DatasetKey, details: readonly LeadDetail[]): HeldE
         file.uses.push({ leadId: detail.lead_id, title: detail.title });
       }
       if (reading && (quotes.length > 0 || usedInCheck) && (!file.reading || reading.read_at >= file.reading.date)) {
-        file.reading = { model: reading.model, date: reading.read_at, quotes };
+        file.reading = { leadId: detail.lead_id, model: reading.model, date: reading.read_at, quotes };
       }
     }
   }
@@ -180,6 +216,7 @@ function useHeldCatalog(scope: EvidenceScope, open: boolean) {
   const cache = useRef(new Map<string, LeadDetail>());
   const [scan, setScan] = useState<Scan>({ key: "", pending: false, failed: 0, details: [] });
   const [attempt, setAttempt] = useState(0);
+  const [refreshed, setRefreshed] = useState<ReadonlyMap<string, LeadDetail>>(() => new Map());
   const dataset = scope.kind === "dataset" ? scope.dataset : null;
   const currentLead = scope.kind === "dataset" ? scope.currentLead : null;
   const idsKey = scope.kind === "dataset" ? [...new Set(scope.heldLeadIds)].sort().join("|") : "";
@@ -237,8 +274,19 @@ function useHeldCatalog(scope: EvidenceScope, open: boolean) {
     });
     const byLead = new Map([...details, ...cachedDetails].map((detail) => [detail.lead_id, detail]));
     if (currentLead) byLead.set(currentLead.lead_id, currentLead);
+    for (const [key, detail] of refreshed) {
+      if (key.startsWith(`${dataset}:`) && byLead.has(detail.lead_id)) byLead.set(detail.lead_id, detail);
+    }
     return heldCatalog(dataset, [...byLead.values()]);
-  }, [currentLead, dataset, idsKey, scan, scanKey]);
+  }, [currentLead, dataset, idsKey, refreshed, scan, scanKey]);
+
+  /** Reloads one lead after a new reading so its quotes and reading time replace the old ones. */
+  const refreshLead = useCallback(async (leadId: string) => {
+    if (dataset === null) return;
+    const detail = await getLeadDetail(dataset, leadId);
+    cache.current.set(`${dataset}:${leadId}`, detail);
+    setRefreshed((before) => new Map(before).set(`${dataset}:${leadId}`, detail));
+  }, [dataset]);
 
   return {
     files,
@@ -246,6 +294,7 @@ function useHeldCatalog(scope: EvidenceScope, open: boolean) {
     complete: scope.kind === "imported" || (scope.leadsKnown && !hasMissing),
     failed: scan.key === scanKey ? scan.failed : 0,
     retry: () => setAttempt((value) => value + 1),
+    refreshLead,
   };
 }
 
@@ -263,12 +312,52 @@ export function useCaseEvidence(scope: EvidenceScope, open: boolean) {
   const releaseKey = HOSTED_WORKBENCH && scope.kind === "dataset" && scope.dataset === "final" ? RELEASE_BATCH.id : null;
   const releaseCache = useRef(new Map<string, ReleasedRecord[]>());
   const release = useKeyedFetch(releaseCache.current, releaseKey, listReleasedRecords);
-  const releaseFiles = useMemo(() => release.state.data?.map((record): ReleasedEvidenceFile => ({
-    kind: "released", id: `released:${record.id}`, batchId: RELEASE_BATCH.id, record,
+  const releaseRecords = useMemo(() => release.state.data?.map((record): ReleasedEvidenceFile => ({
+    kind: "released", id: `released:${record.id}`, batchId: RELEASE_BATCH.id, record, events: [],
   })) ?? [], [release.state.data]);
+  const dataset = scope.kind === "dataset" ? scope.dataset : null;
+  const historyCache = useRef(new Map<string, EvidenceEvent[]>());
+  const loadHistory = useCallback(
+    () => dataset === null ? Promise.resolve([]) : listEvidenceHistory(dataset), [dataset]);
+  const history = useKeyedFetch(historyCache.current, open && dataset !== null ? `${dataset}:evidence-history` : null, loadHistory);
+  const [recorded, setRecorded] = useState<Record<string, EvidenceEvent[]>>({});
+  const events = useMemo(() => {
+    const unique = new Map<string, EvidenceEvent>();
+    for (const event of [...history.state.data ?? [], ...(dataset ? recorded[dataset] ?? [] : [])]) unique.set(event.event_id, event);
+    return [...unique.values()].sort((a, b) => a.at.localeCompare(b.at));
+  }, [dataset, history.state.data, recorded]);
+  const eventsFor = useMemo(() => {
+    const bySubject = new Map<string, EvidenceEvent[]>();
+    for (const event of events) {
+      const key = `${event.subject.kind}:${event.subject.id}`;
+      bySubject.set(key, [...bySubject.get(key) ?? [], event]);
+    }
+    return (kind: EvidenceSubject["kind"], id: string) => bySubject.get(`${kind}:${id}`) ?? [];
+  }, [events]);
+  const releaseFiles = useMemo(() => releaseRecords.map((file) => ({ ...file, events: eventsFor("released", file.record.id) })),
+    [eventsFor, releaseRecords]);
+  const heldFiles = useMemo(() => catalog.files.map((file) => ({ ...file, events: eventsFor("held", file.meta.document_id) })),
+    [catalog.files, eventsFor]);
+  const versionFiles = useMemo(() => {
+    if (dataset === null) return [];
+    const names = new Map<string, string>([
+      ...releaseRecords.map((file): [string, string] => [`released:${file.record.id}`, evidenceFilename(file)]),
+      ...catalog.files.map((file): [string, string] => [`held:${file.meta.document_id}`, file.meta.filename]),
+    ]);
+    return events.flatMap((event): VersionEvidenceFile[] => event.action !== "new_version" || !event.version ? [] : [{
+      kind: "version",
+      id: `version:${event.event_id}`,
+      batchId: `version:${event.event_id}`,
+      dataset,
+      subject: event.subject,
+      originalName: names.get(`${event.subject.kind}:${event.subject.id}`) ?? event.subject.id,
+      event,
+      document: event.version,
+    }]).reverse();
+  }, [catalog.files, dataset, events, releaseRecords]);
   const [changesByCase, setChangesByCase] = useState<Record<string, SessionChanges>>({});
-  const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(() => new Set());
-  const processing = useRef(new Set<string>());
+  const [busyIds, setBusyIds] = useState<ReadonlyMap<string, BusyAction>>(() => new Map());
+  const processing = useRef(new Map<string, BusyAction>());
   const changes = changesByCase[scopeKey] ?? EMPTY_CHANGES;
   const caseData = scope.kind === "imported" ? scope.caseData : null;
   const initialFiles = useMemo(() => caseData ? importedFiles(caseData) : [], [caseData]);
@@ -277,8 +366,8 @@ export function useCaseEvidence(scope: EvidenceScope, open: boolean) {
     const local = new Map(initialFiles.map((file) => [file.id, file]));
     for (const file of changes.files) local.set(file.id, file);
     const newest = [...local.values()].sort((a, b) => b.addedAt.localeCompare(a.addedAt));
-    return [...newest, ...releaseFiles, ...catalog.files];
-  }, [catalog.files, changes.files, initialFiles, releaseFiles]);
+    return [...newest, ...versionFiles, ...releaseFiles, ...heldFiles];
+  }, [changes.files, heldFiles, initialFiles, releaseFiles, versionFiles]);
 
   const batches: EvidenceBatch[] = useMemo(() => {
     const held = new Map<string, EvidenceBatch>();
@@ -289,8 +378,11 @@ export function useCaseEvidence(scope: EvidenceScope, open: boolean) {
       ? [{ id: "initial", label: "Initial bundle", date: caseData.importedAt, kind: "upload" }]
       : [];
     const released = releaseFiles.length > 0 ? [RELEASE_BATCH] : [];
-    return [...changes.batches, ...imported, ...released, ...held.values()];
-  }, [caseData, catalog.files, changes.batches, releaseFiles.length]);
+    const versions = versionFiles.map((file): EvidenceBatch =>
+      ({ id: file.batchId, label: "Manual upload", date: file.event.at, kind: "upload" }));
+    const uploads = [...changes.batches, ...versions].sort((a, b) => (b.date ?? "").localeCompare(a.date ?? ""));
+    return [...uploads, ...imported, ...released, ...held.values()];
+  }, [caseData, catalog.files, changes.batches, releaseFiles.length, versionFiles]);
 
   const update = useCallback((apply: (before: SessionChanges) => SessionChanges) => {
     setChangesByCase((all) => ({ ...all, [scopeKey]: apply(all[scopeKey] ?? EMPTY_CHANGES) }));
@@ -332,8 +424,8 @@ export function useCaseEvidence(scope: EvidenceScope, open: boolean) {
         history: [{ action: "Uploaded", date, detail: "Manual upload" }],
       };
     });
-    for (const file of queued) processing.current.add(file.id);
-    setBusyIds(new Set(processing.current));
+    for (const file of queued) processing.current.set(file.id, "extract");
+    setBusyIds(new Map(processing.current));
     update((before) => ({
       files: [...before.files, ...queued],
       batches: [{ id, label: "Manual upload", date, kind: "upload" }, ...before.batches],
@@ -382,7 +474,7 @@ export function useCaseEvidence(scope: EvidenceScope, open: boolean) {
       files: [...before.files.filter((old) => old.id !== file.id), next],
     }));
     processing.current.delete(file.id);
-    setBusyIds(new Set(processing.current));
+    setBusyIds(new Map(processing.current));
   };
 
   /** Re-extracts or replaces a file using the processing mode selected at import. */
@@ -398,11 +490,83 @@ export function useCaseEvidence(scope: EvidenceScope, open: boolean) {
       if (retainedBytes + original.size > MAX_CASE_BYTES) return "This version exceeds the case's 256 MB session limit.";
     }
     if (processing.current.has(file.id)) return null;
-    processing.current.add(file.id);
-    setBusyIds(new Set(processing.current));
+    processing.current.set(file.id, original === file.evidence.file ? "re-extract" : "version");
+    setBusyIds(new Map(processing.current));
     void extractLocal(file, original, "Re-extracted");
     return null;
   };
 
-  return { files, batches, busyIds, addFiles, updateFile, catalog, release };
+  /** Marks a stored file busy for the duration of one server action. */
+  const runStored = async (file: StoredEvidenceFile, action: BusyAction, work: () => Promise<string | null>) => {
+    if (processing.current.has(file.id)) return null;
+    processing.current.set(file.id, action);
+    setBusyIds(new Map(processing.current));
+    try {
+      return await work();
+    } finally {
+      processing.current.delete(file.id);
+      setBusyIds(new Map(processing.current));
+    }
+  };
+
+  /** Keeps a confirmed event visible before the next history load. */
+  const record = (event: EvidenceEvent) => {
+    if (dataset === null) return;
+    setRecorded((all) => ({ ...all, [dataset]: [...all[dataset] ?? [], event] }));
+  };
+
+  /**
+   * Parses a held document or released record again on the server. For a held document that a
+   * lead reading quoted, the reading runs again (Gemini, 0 PBC units) so its quotes refresh.
+   * Resolves to an operator notice, or `null` when everything succeeded.
+   */
+  const reextractStored = (file: StoredEvidenceFile): Promise<string | null> => runStored(file, "re-extract", async () => {
+    if (dataset === null) return null;
+    const subject: EvidenceSubject = file.kind === "held"
+      ? { kind: "held", id: file.meta.document_id }
+      : { kind: "released", id: file.record.id };
+    let event: EvidenceEvent;
+    try {
+      event = await reextractEvidence(dataset, subject);
+    } catch (err) {
+      return `Re-extract failed: ${describeError(err)}`;
+    }
+    record(event);
+    if (file.kind === "released" && event.source_sha256 !== null && event.source_sha256 !== file.record.sha256) {
+      return `Re-extracted, but the server's copy differs from the released file (sha ${event.source_sha256.slice(0, 8)}).`;
+    }
+    if (file.kind === "held" && file.reading) {
+      try {
+        await postReading(dataset, file.reading.leadId, true);
+        await catalog.refreshLead(file.reading.leadId);
+      } catch (err) {
+        return `Re-extracted the file, but the lead reading did not run again: ${describeError(err)}`;
+      }
+    }
+    return null;
+  });
+
+  /** Uploads a replacement for a held or released file; the server extracts and links it. */
+  const addStoredVersion = (file: StoredEvidenceFile, documentType: IntakeDocumentType, upload: File): Promise<string | null> => {
+    const invalid = validateVersionFile(upload);
+    if (invalid) return Promise.resolve(invalid);
+    return runStored(file, "version", async () => {
+      if (dataset === null) return null;
+      const subject: EvidenceSubject = file.kind === "held"
+        ? { kind: "held", id: file.meta.document_id }
+        : { kind: "released", id: file.record.id };
+      try {
+        const event = await uploadEvidenceVersion(dataset, subject, documentType, upload);
+        record(event);
+        return `${upload.name} was extracted and saved as a new version under Manual upload.`;
+      } catch (err) {
+        return `New version failed: ${describeError(err)}`;
+      }
+    });
+  };
+
+  return {
+    files, batches, busyIds, addFiles, updateFile, reextractStored, addStoredVersion, catalog, release,
+    history: { state: history.state, retry: history.retry },
+  };
 }

@@ -8,7 +8,7 @@ COPY frontend/ ./
 RUN VITE_CONNECTED_INTAKE=1 pnpm build
 
 FROM python:3.12-slim-bookworm
-ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 AUDIT_CLUE_PBC_CACHE_DIR=/workbench/raw_data/pbc_cache
 WORKDIR /workbench
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt pypdfium2==5.15.2
@@ -17,7 +17,16 @@ COPY evals/ evals/
 COPY forensics/ forensics/
 COPY pbc_ai/ pbc_ai/
 COPY raw_data/practice/ raw_data/practice/
+# Released Final files for Evidence re-extract (staged by --final-release; may be empty).
+COPY raw_data/final/ raw_data/final/
+# Precomputed Final scanner output (--final-leads; may be empty). Touch keeps it newer than the ledger.
+COPY raw_data/scan/ raw_data/
+RUN find raw_data -maxdepth 1 -name '*.json' -exec chmod 644 {} + -exec touch {} +
+# Held Practice PBC cache (staged by evals/prepare_cloud_workbench.py).
+COPY raw_data/pbc_cache/practice/ raw_data/pbc_cache/practice/
+# Held Final PBC cache: entries, documents, readings, rendered pages only (--final-pbc-cache; may be empty).
+COPY raw_data/pbc_cache/final/ raw_data/pbc_cache/final/
 COPY --from=frontend /build/frontend/dist/ frontend/dist/
-RUN chown 10001:10001 raw_data
+RUN chown 10001:10001 raw_data raw_data/pbc_cache && chown -R 10001:10001 raw_data/pbc_cache/practice raw_data/pbc_cache/final
 USER 10001:10001
 CMD ["python", "-m", "evals.cloud_workbench"]

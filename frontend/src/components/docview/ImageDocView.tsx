@@ -74,9 +74,9 @@ export function ImageDocView({
   const headingQuotes = pdfText?.heading ? rowQuoteMatches([pdfText.heading], quotes) : [];
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-5">
       {view.pages.length === 0 ? (
-        <div className="rounded-[5px] border border-line bg-surface-subtle px-3.5 py-4 text-[11.5px] text-ink-3">
+        <div className="rounded-[6px] border border-line bg-surface-subtle px-4 py-6 text-[13.5px] text-ink-3">
           {isPdf
             ? "The server returned no rendered page for this PDF."
             : "No raster page image is available for this exhibit."}
@@ -84,15 +84,15 @@ export function ImageDocView({
       ) : src === null ? (
         <div
           role="alert"
-          className="rounded-[5px] border border-bad-border bg-bad-banner px-3.5 py-3 text-[11.5px] text-ink-body"
+          className="rounded-[6px] border border-bad-border bg-bad-banner px-4 py-4 text-[13.5px] text-ink-body"
         >
           <span className="font-medium text-bad-strong">Page image unavailable.</span> The server returned a page path
-          outside <code className="font-mono text-[11px]">/api/</code>, so the browser will not load it.
+          outside <code className="font-mono text-[12.5px]">/api/</code>, so the browser will not load it.
         </div>
       ) : failedSrc === src ? (
         <div
           role="alert"
-          className="flex items-center justify-between gap-2.5 rounded-[5px] border border-bad-border bg-bad-banner px-3.5 py-3 text-[11.5px] text-ink-body"
+          className="flex items-center justify-between gap-3 rounded-[6px] border border-bad-border bg-bad-banner px-4 py-4 text-[13.5px] text-ink-body"
         >
           <span>
             <span className="font-medium text-bad-strong">Page {safePageNum} failed to load.</span> Check the backend
@@ -104,7 +104,7 @@ export function ImageDocView({
               setFailedSrc(null);
               setReloadKey((prev) => prev + 1);
             }}
-            className="shrink-0 cursor-pointer rounded-[5px] border border-line-strong bg-paper px-2.5 py-1 text-[11.5px] font-medium text-ink hover:bg-hover"
+            className="shrink-0 cursor-pointer rounded-[6px] border border-line-strong bg-paper px-3 py-1 text-[13px] font-medium text-ink hover:bg-hover"
           >
             Retry
           </button>
@@ -124,11 +124,11 @@ export function ImageDocView({
       )}
 
       {modelQuotes.length > 0 ? (
-        <div className="flex flex-col gap-1.5">
-          <div className="flex items-baseline gap-1.5">
-            <span className="text-[12px] font-semibold whitespace-nowrap text-ink">Read from the image</span>
-            <span className="inline-flex items-center gap-1 text-[11px] whitespace-nowrap text-ink-4">
-              <ScanText size={10.5} className="shrink-0 self-center text-ink-faint" aria-hidden="true" />
+        <div className="flex flex-col gap-2">
+          <div className="flex items-baseline gap-2">
+            <span className="text-[13.5px] font-semibold whitespace-nowrap text-ink">Read from the image</span>
+            <span className="inline-flex items-center gap-[5px] text-[12.5px] whitespace-nowrap text-ink-4">
+              <ScanText size={12} className="shrink-0 self-center text-ink-faint" aria-hidden="true" />
               {readingModel ?? "the model"}
             </span>
           </div>
@@ -138,7 +138,7 @@ export function ImageDocView({
               <p
                 key={quote.index}
                 data-quote-index={quote.index}
-                className={`m-0 rounded-[5px] px-3 py-2 text-[12.5px] font-semibold leading-[1.48] text-ink wrap-anywhere ${
+                className={`m-0 rounded-[6px] px-[14px] py-[10px] text-[14.5px] font-semibold leading-[1.5] text-ink wrap-anywhere ${
                   isActive
                     ? "bg-rose-row shadow-[inset_3px_0_0_var(--color-rose-ink),inset_0_0_0_1px_var(--color-rose-ink)]"
                     : "bg-canvas"
@@ -148,23 +148,23 @@ export function ImageDocView({
               </p>
             );
           })}
-          <span className="text-[11px] text-ink-4 text-pretty">
+          <span className="text-[12.5px] text-ink-4 text-pretty">
             No text layer backs this line. It was read from the image by the model.
           </span>
         </div>
       ) : null}
 
       {hasPdfText && pdfText ? (
-        <div className="flex flex-col gap-2">
-          <div className="flex items-baseline gap-1.5">
-            <span className="text-[12px] font-semibold whitespace-nowrap text-ink">What the PDF says</span>
-            <span className="text-[11px] whitespace-nowrap text-ink-4">from its embedded text</span>
+        <div className="flex flex-col gap-[10px]">
+          <div className="flex items-baseline gap-2">
+            <span className="text-[13.5px] font-semibold whitespace-nowrap text-ink">What the PDF says</span>
+            <span className="text-[12.5px] whitespace-nowrap text-ink-4">from its embedded text</span>
           </div>
-          <div className="overflow-hidden rounded-[9px] border border-line">
+          <div className="overflow-hidden rounded-[10px] border border-line">
             {pdfText.heading !== null ? (
               <div
                 data-quote-index={headingQuotes.length > 0 ? headingQuotes.join(" ") : undefined}
-                className={`border-b border-line-faint px-3 py-2.5 text-[12.5px] font-semibold text-ink wrap-anywhere ${quoteRowClass(
+                className={`border-b border-line-faint px-[14px] py-3 text-[14px] font-semibold text-ink wrap-anywhere ${quoteRowClass(
                   headingQuotes,
                   activeQuoteIndex
                 )}`}
@@ -185,15 +185,15 @@ export function ImageDocView({
                         <div
                           key={fieldIndex}
                           data-quote-index={matched.length > 0 ? matched.join(" ") : undefined}
-                          className={`flex min-w-0 flex-col gap-px border-b border-line-faint px-3 py-2 last:border-b-0 ${quoteRowClass(
+                          className={`flex min-w-0 flex-col gap-px border-b border-line-faint px-[14px] py-[9px] last:border-b-0 ${quoteRowClass(
                             matched,
                             activeQuoteIndex
                           )}`}
                         >
-                          <span className="text-[10.5px] text-ink-muted wrap-anywhere">
+                          <span className="text-[11.5px] text-ink-muted wrap-anywhere">
                             <HighlightedText text={field.label} quotes={quotes} activeQuoteIndex={activeQuoteIndex} inline />
                           </span>
-                          <span className="text-[11.5px] text-ink wrap-anywhere">
+                          <span className="text-[13.5px] text-ink wrap-anywhere">
                             <HighlightedText text={field.value} quotes={quotes} activeQuoteIndex={activeQuoteIndex} />
                           </span>
                         </div>
@@ -207,7 +207,7 @@ export function ImageDocView({
                 <div
                   key={blockIndex}
                   data-quote-index={matched.length > 0 ? matched.join(" ") : undefined}
-                  className={`border-b border-line-faint px-3 py-1.5 text-[12px] leading-[1.5] text-ink-body last:border-b-0 wrap-anywhere ${quoteRowClass(
+                  className={`border-b border-line-faint px-[14px] py-1.5 text-[12.5px] leading-[1.5] text-ink-body last:border-b-0 wrap-anywhere ${quoteRowClass(
                     matched,
                     activeQuoteIndex
                   )}`}
@@ -221,15 +221,15 @@ export function ImageDocView({
       ) : null}
 
       {isPdf && !hasPdfText && modelQuotes.length === 0 && view.pages.length > 0 ? (
-        <p className="m-0 text-[11px] text-ink-4 text-pretty">
+        <p className="m-0 text-[12.5px] text-ink-4 text-pretty">
           This PDF has no embedded text layer. Quotes from it can only be read from the image.
         </p>
       ) : null}
 
       {textLines.length > 0 ? (
-        <div className="flex flex-col gap-1.5">
-          <span className="text-[12px] font-semibold text-ink">Text in this file</span>
-          <div className="flex flex-col gap-[5px] rounded-[5px] border border-line bg-surface-subtle p-2.5 text-[12px] leading-[1.52] text-ink">
+        <div className="flex flex-col gap-2">
+          <span className="text-[13.5px] font-semibold text-ink">Text in this file</span>
+          <div className="flex flex-col gap-[6px] rounded-[6px] border border-line bg-surface-subtle px-[14px] py-[12px] text-[14px] leading-[1.55] text-ink">
             {textLines.map((line, lineIndex) => {
               const lineQuotes = rowQuoteMatches([line], quotes);
               return (

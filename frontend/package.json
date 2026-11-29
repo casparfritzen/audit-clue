@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "lucide-react": "^0.475.0",
+    "pdfjs-dist": "6.5.438",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "read-excel-file": "9.3.20"

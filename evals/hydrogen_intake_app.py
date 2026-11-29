@@ -31,7 +31,7 @@ from starlette.requests import ClientDisconnect
 
 from evals.clickhouse_ingest import DEFAULT_DATABASE
 from evals.generate_intake_fixtures import practice_pdfs
-from evals.hydrogen_intake_store import DATABASE_NAME, ClickHouseIntakeStore
+from evals.hydrogen_intake_store import DATABASE_NAME, ClickHouseEvidenceEvents, ClickHouseIntakeStore
 from evals.hydrogen_intake_validation import (
     DIGEST,
     MAX_REVIEW_BYTES,
@@ -106,6 +106,19 @@ class IntakeStore(Protocol):
 
     def append_review(self, document_id: str, review: dict) -> None:
         """Persist the next review event."""
+
+
+class EvidenceEventStore(Protocol):
+    """Append-only Evidence library history shared by the backend's evidence actions."""
+
+    def ready(self) -> None:
+        """Raise when the event table cannot be read."""
+
+    def list_events(self, dataset: str) -> list[dict]:
+        """Return one dataset's events in time order."""
+
+    def append_event(self, event: dict) -> None:
+        """Persist one event."""
 
 
 def _store_call(action: Callable, *args):
@@ -238,10 +251,12 @@ class IntakeService:
         *,
         practice_store: ClickHousePracticeCaseStore | None = None,
         neon_reader: Callable[[list[dict], str], dict] = read_case_with_neon,
+        events: EvidenceEventStore | None = None,
     ) -> None:
         """Keep the dependencies and locks shared across uploads and replays."""
         self.store = store
         self.extractor = extractor
+        self.events = events
         self.upload_lock = Lock()
         self.review_lock = Lock()
         self.practice_cases = (
@@ -359,6 +374,8 @@ def install_workbench_intake(app: FastAPI, *, service: IntakeService | None = No
             active_service = service
 
     router = APIRouter(prefix=_INTAKE_PREFIX, route_class=IntakeRoute, lifespan=lifespan)
+    # The Evidence library actions in backend/main.py reuse this one lazily opened service.
+    app.state.intake_service = get_service
     use_service = Depends(get_service)
 
     def get_case_service(case_id: str, intake: IntakeService = use_service) -> PracticeCaseService:
@@ -538,10 +555,15 @@ def _open_intake(project_root: Path | None, database: str) -> Iterator[IntakeSer
     client = _clickhouse_client(project_root)
     try:
         store = ClickHouseIntakeStore(client, database)
+        events = ClickHouseEvidenceEvents(client, database)
         if project_root is None:
             store.check_schema()
         else:
             store.initialize()
+            try:
+                events.initialize()
+            except Exception as error:
+                logger.warning("evidence_events_startup_failed kind=%s", type(error).__name__)
 
         practice_store = None
         ledger_database = (os.environ.get("CLICKHOUSE_DATABASE") or DEFAULT_DATABASE).strip()
@@ -556,6 +578,7 @@ def _open_intake(project_root: Path | None, database: str) -> Iterator[IntakeSer
             HydrogenExtractor(project_root),
             practice_store=practice_store,
             neon_reader=partial(read_case_with_neon, project_root=project_root),
+            events=events,
         )
     finally:
         try:

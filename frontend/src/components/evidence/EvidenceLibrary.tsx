@@ -14,12 +14,13 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { EVIDENCE_ACCEPT, EVIDENCE_ROLES, normalizeEvidenceSearch, wasReadByModel, evidenceSize } from "../../state/caseIntake";
+import { CASE_UPLOAD_ACCEPT, EVIDENCE_ROLES, expandCaseUploads, normalizeEvidenceSearch, wasReadByModel, evidenceSize } from "../../state/caseIntake";
 import {
   evidenceFilename,
   evidenceScopeKey,
   isEmptyTable,
   useCaseEvidence,
+  type BusyAction,
   type EvidenceFile,
   type EvidenceScope,
 } from "../../state/caseEvidence";
@@ -56,11 +57,18 @@ const STATUS = {
   unprocessed: { name: "Not extracted", tone: "muted", Icon: Circle },
   pending: { name: "Extracting…", tone: "busy", Icon: LoaderCircle },
   repeat: { name: "Re-extracting…", tone: "busy", Icon: LoaderCircle },
+  version: { name: "Extracting version…", tone: "busy", Icon: LoaderCircle },
 } as const;
+
+/** Reports whether a stored version's fields came from a model rather than a deterministic parser. */
+function versionReadByModel(file: Extract<EvidenceFile, { kind: "version" }>): boolean {
+  return file.document.model_version !== "deterministic";
+}
 
 /** Filters the library by the auditor's selected scope. */
 function matchesFilter(file: EvidenceFile, filter: Filter): boolean {
   if (filter === "all") return true;
+  if (file.kind === "version") return filter === "review" ? versionReadByModel(file) : filter === "documents";
   if (file.kind === "held") {
     if (filter === "review") return Boolean(file.reading?.quotes.some((quote) => quote.verified === "model_read_image"));
     return filter === "documents";
@@ -76,8 +84,12 @@ function matchesFilter(file: EvidenceFile, filter: Filter): boolean {
 }
 
 /** Summarizes the stored status using only known extraction and reading results. */
-function statusFor(file: EvidenceFile, busy: boolean) {
-  if (busy) return file.kind === "local" && file.history.length > 1 ? STATUS.repeat : STATUS.pending;
+function statusFor(file: EvidenceFile, busy: BusyAction | undefined) {
+  if (busy) {
+    if (file.kind === "local") return file.history.length > 1 ? STATUS.repeat : STATUS.pending;
+    return busy === "version" ? STATUS.version : STATUS.repeat;
+  }
+  if (file.kind === "version") return versionReadByModel(file) ? STATUS.model : STATUS.extracted;
   if (file.kind === "released") return STATUS.released;
   if (file.kind === "local") {
     if (wasReadByModel(file.evidence)) return STATUS.model;
@@ -94,7 +106,9 @@ function knownSize(file: EvidenceFile): number | null {
 }
 
 /** Describes a row as "date · summary" from the file's own extraction result. */
-function rowSubtitle(file: EvidenceFile, busy: boolean): string {
+function rowSubtitle(file: EvidenceFile, busy: BusyAction | undefined): string {
+  if (file.kind === "version") return [evidenceDay(file.event.at), `New version of ${file.originalName}`].filter(Boolean).join(" · ");
+  if (file.kind !== "local" && busy) return busy === "version" ? "Extracting the new version…" : "Parsing the stored original again…";
   if (file.kind === "held") return `${file.meta.entry_number} · PBC document`;
   if (file.kind === "released") return `[${file.record.format.toUpperCase()}] ${file.record.title || file.record.path}`;
   const summary = busy
@@ -150,13 +164,14 @@ function EvidencePanel({
     return () => window.removeEventListener("keydown", onEscape);
   }, [onClose, sourceId]);
 
-  const { files, batches, busyIds, addFiles, updateFile, catalog, release } = data;
+  const { files, batches, busyIds, addFiles, updateFile, reextractStored, addStoredVersion, catalog, release, history } = data;
   const caseName = scope.kind === "imported" ? scope.caseData.client : scope.caseName;
   const phrase = normalizeEvidenceSearch(query);
   const byBatch = batchId === null ? files : files.filter((file) => file.batchId === batchId);
   const searched = byBatch.filter((file) => [
     evidenceFilename(file),
-    file.kind === "held" ? file.meta.entry_number : file.kind === "released" ? file.record.path : EVIDENCE_ROLES[file.evidence.role].label,
+    file.kind === "held" ? file.meta.entry_number : file.kind === "released" ? file.record.path
+      : file.kind === "version" ? file.originalName : EVIDENCE_ROLES[file.evidence.role].label,
     file.kind === "released" ? file.record.title : "",
   ].some((value) => normalizeEvidenceSearch(value).includes(phrase)) ||
     (file.kind === "local" && file.evidence.searchText?.includes(phrase)));
@@ -208,13 +223,18 @@ function EvidencePanel({
           type="file"
           multiple
           hidden
-          accept={EVIDENCE_ACCEPT}
-          onChange={(event) => {
-            const selectedFiles = Array.from(event.currentTarget.files ?? []);
+          accept={CASE_UPLOAD_ACCEPT}
+          onChange={async (event) => {
+            const chosen = Array.from(event.currentTarget.files ?? []);
             event.currentTarget.value = "";
-            if (selectedFiles.length === 0) return;
+            if (chosen.length === 0) return;
+            const { files: selectedFiles, errors } = await expandCaseUploads(chosen);
+            if (selectedFiles.length === 0) {
+              setNotice(errors[0] ?? null);
+              return;
+            }
             const result = addFiles(selectedFiles);
-            setNotice(result.notice);
+            setNotice(result.notice ?? (errors.length ? `${errors.length} archive ${errors.length === 1 ? "member was" : "members were"} skipped · ${errors[0]}` : null));
             if (result.firstId === null) return;
             setQuery("");
             setFilter("all");
@@ -238,6 +258,12 @@ function EvidencePanel({
         </div>
       )}
       {catalog.pending && <p className="evidence-notice" role="status">Loading held documents…</p>}
+      {history.state.status === "error" && (
+        <div className="evidence-notice" role="status">
+          Saved re-extractions and versions are unavailable: {history.state.error}
+          {" "}<button type="button" className="evidence-text-button" onClick={history.retry}>Retry</button>
+        </div>
+      )}
       {!catalog.pending && catalog.failed > 0 && (
         <div className="evidence-notice" role="status">
           Couldn't load held documents for {countText(catalog.failed, "scheme")}.
@@ -293,7 +319,7 @@ function EvidencePanel({
               </div>
               <div className="evidence-rows">
                 {visible.map((file) => {
-                  const busy = busyIds.has(file.id);
+                  const busy = busyIds.get(file.id);
                   const { name, tone, Icon } = statusFor(file, busy);
                   const filename = evidenceFilename(file);
                   const subtitle = rowSubtitle(file, busy);
@@ -303,9 +329,9 @@ function EvidencePanel({
                       key={file.id}
                       type="button"
                       aria-pressed={selected?.id === file.id}
-                      title="Double-click to view in source"
+                      title={file.kind === "version" ? undefined : "Double-click to view in source"}
                       onClick={() => setSelectedId(file.id)}
-                      onDoubleClick={() => openSource(file.id)}
+                      onDoubleClick={() => { if (file.kind !== "version") openSource(file.id); }}
                     >
                       <span className="evidence-icon"><EvidenceFileIcon file={file} size={14} /></span>
                       <span className="evidence-file-text">
@@ -332,7 +358,7 @@ function EvidencePanel({
             file={selected}
             source={Boolean(inSource)}
             sourcePin={sourcePin}
-            busy={busyIds.has(selected.id)}
+            busy={busyIds.get(selected.id)}
             onViewSource={(pin) => openSource(selected.id, pin ?? null)}
             onBack={() => {
               setSourceId(null);
@@ -343,6 +369,9 @@ function EvidencePanel({
               onSelectLead(id);
             }}
             onUpdate={(file, replacement) => setNotice(updateFile(file, replacement))}
+            onReextract={(file) => { void reextractStored(file).then(setNotice); }}
+            onNewVersion={(file, documentType, upload) => { void addStoredVersion(file, documentType, upload).then(setNotice); }}
+            onNotice={setNotice}
           />
         ) : <aside className="evidence-detail evidence-empty">Select a file to inspect its source and history.</aside>}
       </div>

@@ -28,9 +28,9 @@ function GoogleMark() {
 const copy = {
   google: {
     title: "Sign in to your workbench",
-    subtitle: "Use your firm’s authorized Google account to view schemes, evidence and drafts.",
+    subtitle: "Use any Google account to view schemes, evidence and drafts.",
     action: "Continue with Google",
-    footer: "Access is limited to approved Google accounts.",
+    footer: "Sign-ins use a verified Google email. Final submissions still need the operator’s SMS code.",
   },
   demo: {
     title: "Explore the workbench",
@@ -48,8 +48,8 @@ const copy = {
 
 const signInNotices = {
   "unauthorized-account": {
-    title: "That account isn't approved",
-    message: "This account can't open this workspace. Switch to your firm account, or ask your engagement admin for access.",
+    title: "That account couldn't sign in",
+    message: "Google didn't return a verified email for this account. Try another Google account.",
   },
   cancelled: { title: "Google sign-in was cancelled", message: "Choose Continue with Google to try again." },
   failed: { title: "Google sign-in could not finish", message: "Try again to start a new sign-in session." },

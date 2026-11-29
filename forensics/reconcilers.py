@@ -1079,11 +1079,12 @@ def _reconcile_opening_items(ctx: ReconcilerContext) -> tuple[list[dict[str, Any
     if not items:
         return leads, clears
 
-    # Fetch all ledger entries referenced by Settled by in one DuckDB join
+    # Fetch all ledger entries referenced by Settled by in one ClickHouse join
     settled_ids = sorted({it["settled_by"] for it in items if it["settled_by"]})
     ledger_by_entry: dict[str, dict[str, Any]] = {}
     if settled_ids:
-        ctx.con.execute("CREATE OR REPLACE TEMP TABLE _tmp_oi_entries (e VARCHAR)")
+        ctx.con.execute("DROP TEMPORARY TABLE IF EXISTS _tmp_oi_entries")
+        ctx.con.execute("CREATE TEMPORARY TABLE _tmp_oi_entries (e String) ENGINE = Memory")
         ctx.con.executemany("INSERT INTO _tmp_oi_entries VALUES (?)", [(e,) for e in settled_ids])
         for en, post_dt, src, cash_amt, ar_cr, ap_dr, doc_no, memo in ctx.con.execute(
             """
@@ -1390,7 +1391,7 @@ def _reconcile_headcount_payroll(ctx: ReconcilerContext) -> tuple[list[dict[str,
 
     pay_rows = ctx.con.execute(
         """
-        SELECT strftime("Posting date", '%Y-%m') AS ym,
+        SELECT formatDateTime("Posting date", '%Y-%m') AS ym,
                "Entry number",
                "Document number",
                "Memo",

@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import { DOCUMENT_TYPES, DOCUMENT_TYPE_LABEL, MAX_INTAKE_BYTES, type IntakeDocumentType } from "../../api/intake";
 import { CONNECTED_INTAKE, MOCK_ENABLED } from "../../config";
 import {
-  EVIDENCE_ACCEPT, EVIDENCE_ROLES, evidenceExtension, evidenceSize, supportsConnectedIntake,
+  CASE_UPLOAD_ACCEPT, EVIDENCE_ROLES, evidenceExtension, evidenceSize, supportsConnectedIntake,
   type EvidenceGroup, type EvidenceRole, type PendingEvidence,
 } from "../../state/caseIntake";
 import { evidenceIcon } from "./CaseExtractionStep";
@@ -41,7 +41,7 @@ const COVERAGE: { role: EvidenceRole; note: string; required?: true }[] = [
 ];
 
 const RECORD_ROLES = (Object.keys(EVIDENCE_ROLES) as EvidenceRole[]).filter((role) => EVIDENCE_ROLES[role].group === "records");
-const ACCEPTED_TYPES = "CSV · XLSX · GZ · PDF · JPG · PNG · EML · HTML" + (CONNECTED_INTAKE ? " · JSON" : "");
+const ACCEPTED_TYPES = "CSV · XLSX · GZ · ZIP · PDF · JPG · PNG · EML · HTML" + (CONNECTED_INTAKE ? " · JSON" : "");
 
 interface CaseEvidenceStepProps {
   files: readonly PendingEvidence[];
@@ -175,7 +175,7 @@ export function CaseEvidenceStep({ files, errors, onAdd, onRoleChange, onRemove,
         aria-label="Choose evidence files"
         className="sr-only"
         tabIndex={-1}
-        accept={EVIDENCE_ACCEPT}
+        accept={CASE_UPLOAD_ACCEPT}
         multiple
         ref={filePicker}
         onChange={(event) => {

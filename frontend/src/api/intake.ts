@@ -139,7 +139,7 @@ function isSummary(value: unknown): value is Record<string, unknown> & IntakeDoc
 }
 
 /** Checks a document detail response before rendering. */
-function isDocument(value: unknown): value is IntakeDocument {
+export function isIntakeDocument(value: unknown): value is IntakeDocument {
   if (!isSummary(value)) return false;
   const pageCountValid = isStructuredIntakeMedia(value.media_type)
     ? value.page_count === 0 && value.model_version === "deterministic"
@@ -196,12 +196,12 @@ export function loadPracticeIntakeDemo(): Promise<PracticeDemoResponse> {
 export function getIntakeDocument(id: string): Promise<IntakeDocument> {
   return requestIntake(
     { method: "GET", path: documentPath(id), timeoutMs: TIMEOUTS_MS.read },
-    (body): body is IntakeDocument => isDocument(body) && body.document_id === id,
+    (body): body is IntakeDocument => isIntakeDocument(body) && body.document_id === id,
   );
 }
 
 /** Uses the required filename suffix to canonicalize blank and platform-specific browser MIME types. */
-function uploadMediaType(file: File): MediaType | null {
+export function uploadMediaType(file: File): MediaType | null {
   const filename = file.name.toLowerCase();
   return FILE_FORMATS.find(({ extensions }) => extensions.some((extension) => filename.endsWith(extension)))?.mediaType ?? null;
 }
@@ -223,7 +223,7 @@ export function uploadIntakeDocument(documentType: IntakeDocumentType, file: Fil
     path: `${INTAKE_DOCUMENTS_PATH}?${query}`,
     body: file.slice(0, file.size, mediaType),
     timeoutMs: TIMEOUTS_MS.intake,
-  }, (body): body is IntakeDocument => isDocument(body) && body.document_type === documentType);
+  }, (body): body is IntakeDocument => isIntakeDocument(body) && body.document_type === documentType);
 }
 
 /** Appends a review only if the server still holds the review the auditor saw. */
@@ -235,7 +235,7 @@ export function saveIntakeReview(doc: IntakeDocument, review: IntakeReviewInput)
     body: { ...review, expected_review_id: expected },
     timeoutMs: TIMEOUTS_MS.read,
   }, (body): body is IntakeDocument =>
-    isDocument(body) && body.document_id === doc.document_id && body.review !== null &&
+    isIntakeDocument(body) && body.document_id === doc.document_id && body.review !== null &&
     body.review.review_id !== expected && body.review.decision === review.decision &&
     body.review.reviewer === review.reviewer && body.review.note === review.note,
   );

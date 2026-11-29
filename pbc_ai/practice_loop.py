@@ -35,7 +35,7 @@ from pydantic import BaseModel, Field
 
 from forensics.case_ids import find_references
 from forensics.records_parser import load_records
-from forensics.sql_engine import get_duckdb_connection
+from forensics.sql_engine import get_ledger_connection
 from pbc_ai.accusation_gate import AccusationGateResult, evaluate_accusation_gate
 from pbc_ai.appeal import (
     AppealCourtDisposition,
@@ -295,11 +295,11 @@ class StaffAndPolicyIndex:
 
 
 def _fetch_ledger_rows_for_entries(entry_numbers: Sequence[str]) -> list[dict[str, Any]]:
-    """Fetch full ledger lines for the pulled Entry numbers from DuckDB."""
+    """Fetch full ledger lines for the pulled Entry numbers from the ClickHouse case database."""
     clean_ids = [str(e).strip() for e in entry_numbers if str(e).strip()]
     if not clean_ids:
         return []
-    con = get_duckdb_connection(PRACTICE_DATASET)
+    con = get_ledger_connection(PRACTICE_DATASET)
     placeholders = ", ".join(["?"] * len(clean_ids))
     cur = con.cursor()
     try:
@@ -1134,7 +1134,7 @@ def run_practice_loop(
                     fetch_ledger_rows_fn=_fetch_ledger_rows_for_entries,
                     pull_one_entry_fn=_pull_one_for_appeal,
                     find_person_payroll_entry_fn=lambda sr: find_person_payroll_entry(
-                        get_duckdb_connection(PRACTICE_DATASET), sr
+                        get_ledger_connection(PRACTICE_DATASET), sr
                     ),
                     person_screen_index=person_screen_index,
                     model_caller=appeal_model_caller,

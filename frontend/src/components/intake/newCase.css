@@ -411,19 +411,19 @@
 .nc-results { overflow: hidden; }
 .nc-result-row {
   display: grid;
-  grid-template-columns: 30px minmax(0, 1fr) clamp(72px, 14vw, 140px) minmax(0, 230px);
+  grid-template-columns: 30px minmax(0, 1fr) clamp(72px, 14vw, 140px) minmax(0, 260px);
   align-items: center;
   gap: 14px;
   padding: 9px 16px 9px 14px;
 }
 .nc-result-row + .nc-result-row { border-top: 1px solid var(--color-line-soft); }
 .nc-result-row .nc-file-icon svg { width: 15px; height: 15px; }
-.nc-result-status { display: flex; align-items: center; justify-content: flex-end; gap: 6px; min-width: 0; font-size: 12.5px; color: var(--color-ink-3); }
+.nc-result-status { display: flex; align-items: center; justify-content: flex-end; gap: 6px; min-width: 0; font-size: 12.5px; line-height: 1.35; color: var(--color-ink-2); }
 .nc-result-status svg { flex: none; }
-.nc-result-status span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nc-result-status span { overflow: hidden; text-align: right; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
 .nc-result-row[data-outcome="running"] .nc-result-status { color: var(--color-ink); }
 .nc-result-row[data-outcome="waiting"] .nc-result-status,
-.nc-result-row[data-outcome="unprocessed"] .nc-result-status { color: var(--color-ink-4); }
+.nc-result-row[data-outcome="unprocessed"] .nc-result-status { color: var(--color-ink-3); }
 .nc-result-row[data-outcome="model"] .nc-result-status,
 .nc-result-row[data-outcome="unknown"] .nc-result-status { color: var(--color-warn); }
 .nc-result-row[data-outcome="failed"] .nc-result-status { color: var(--color-bad-strong); }

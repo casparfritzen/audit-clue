@@ -7,7 +7,7 @@ Overview:
     company names, or fiscal years.
 
 Use cases:
-    - Building a cached read-only DuckDB connection and parsed records bundle for any dataset
+    - Building a cached read-only ClickHouse connection and parsed records bundle for any dataset
       directory (Practice, Final, 10x synthetic scale replica, or unit-test fixture).
     - Normalizing dates, monetary amounts, person references, and entity names across records.
     - Constructing suspect lead and auto-clear dicts matching ``forensics/detectors.py``.
@@ -22,8 +22,6 @@ import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
-
-import duckdb
 
 from forensics.config import (
     DEFAULT_RAW_DATA_DIR,
@@ -369,7 +367,7 @@ class ReconcilerContext:
     dataset_dir: Path
     ledger_path: Path
     records_dir: Path | None
-    con: duckdb.DuckDBPyConnection
+    con: Any  # forensics.ch_engine.ClickHouseConnection
     company_name: str
     min_date: dt.date | None
     max_date: dt.date | None
@@ -486,10 +484,9 @@ def load_reconciler_context(dataset_dir: str | Path, force_reload: bool = False)
         if not force_reload and cache_key in _CONTEXT_CACHE:
             return _CONTEXT_CACHE[cache_key]
 
-        con = duckdb.connect(database=":memory:")
-        from forensics.sql_engine import load_ledger_table
+        from forensics.ch_engine import open_ledger_connection
 
-        load_ledger_table(con, ledger_path)
+        con = open_ledger_connection(ledger_path)
 
         # Single fast aggregate pass for metadata and per-entry dollar amount
         stats = con.execute(

@@ -5,7 +5,7 @@ Use cases:
 - Run locally or in CI before every PR merge and before Sunday's Aikido vulnerability scan.
 - Guarantees zero leaked API keys or Cortea JWT tokens in tracked code.
 - Enforces Council §3 deletions in `frontend/src` (zero raw HTML `srcDoc`/`dangerouslySetInnerHTML`/`innerHTML`,
-  zero browser PDF.js, zero deleted `/graph`/`/copilot`/`/demo-mode` calls, zero confidence `%` / `risk_score` /
+  browser PDF.js only as a text-layer reader in `utils/readPdfText.ts` (no page rendering), zero deleted `/graph`/`/copilot`/`/demo-mode` calls, zero confidence `%` / `risk_score` /
   `evoi_score` slop, zero fabricated offline receipts).
 - Optional `--check-dist` flag verifies `frontend/dist/` production bundle contains zero mock fixture strings.
 """
@@ -38,13 +38,40 @@ FRONTEND_FORBIDDEN: list[tuple[str, re.Pattern[str]]] = [
     ("Direct outerHTML write", re.compile(r"\.outerHTML\s*=")),
     ("document.write call", re.compile(r"\bdocument\.write\s*\(")),
     ("javascript: URI literal", re.compile(r"['\"]javascript:")),
-    ("Browser PDF.js import", re.compile(r"\bpdfjs-dist\b")),
+    ("Browser PDF.js import outside the text-layer reader", re.compile(r"\bpdfjs-dist\b")),
     ("Fabricated offline PBC doc", re.compile(r"DOC-SIM-")),
     ("Fabricated offline accusation receipt", re.compile(r"ACC-OFFLINE-")),
     ("Fabricated Final fixture", re.compile(r"\bFINAL_LEADS\b")),
     ("Raw SQL editor toggle", re.compile(r"Custom Read-Only SELECT SQL")),
     ("Decorative Sparkles AI-slop icon", re.compile(r"<Sparkles\b")),
 ]
+
+# CONTRACT.md section 3: pdf.js may read a PDF's text layer in this one module, never render pages.
+PDFJS_TEXT_MODULE = "utils/readPdfText.ts"
+PDFJS_TEXT_FORBIDDEN: list[tuple[str, re.Pattern[str]]] = [
+    ("PDF.js page rendering", re.compile(r"\.render\s*\(|\bgetViewport\b|\b(?:TextLayer|AnnotationLayer|XfaLayer)\b")),
+    ("PDF.js font faces enabled", re.compile(r"\bdisableFontFace\s*:\s*false\b")),
+    ("PDF.js XFA enabled", re.compile(r"\benableXfa\s*:\s*true\b")),
+]
+PDFJS_TEXT_REQUIRED = ("disableFontFace: true", "enableXfa: false")
+
+
+def frontend_guard_errors(rel: Path, text: str, strict_v2: bool) -> list[str]:
+    """Returns frontend guard findings for one source file, applying the pdf.js text-reader exception."""
+    pdf_reader = rel.as_posix().endswith(PDFJS_TEXT_MODULE)
+    patterns = list(FRONTEND_FORBIDDEN) + (list(COUNCIL_V2_FORBIDDEN) if strict_v2 else [])
+    if pdf_reader:
+        patterns = [(label, pattern) for label, pattern in patterns if "pdfjs-dist" not in pattern.pattern]
+        patterns += PDFJS_TEXT_FORBIDDEN
+    found = []
+    for label, pattern in patterns:
+        for match in pattern.finditer(text):
+            line_no = text.count("\n", 0, match.start()) + 1
+            found.append(f"[FRONTEND-GUARD] {label} in {rel}:{line_no}")
+    if pdf_reader:
+        found += [f"[FRONTEND-GUARD] PDF.js reader must set `{option}` in {rel}" for option in PDFJS_TEXT_REQUIRED if option not in text]
+    return found
+
 
 COUNCIL_V2_FORBIDDEN: list[tuple[str, re.Pattern[str]]] = [
     ("Deleted /graph route", re.compile(r"/api/datasets/[^\"']+/graph\b")),
@@ -102,13 +129,7 @@ def run_audit(*, strict_v2: bool = False, check_dist: bool = False, frontend_roo
                 errors.append(f"[SECRET] {label} detected in {rel}:{line_no}")
 
         if fe_src in fpath.parents:
-            patterns = list(FRONTEND_FORBIDDEN)
-            if strict_v2:
-                patterns.extend(COUNCIL_V2_FORBIDDEN)
-            for label, pattern in patterns:
-                for match in pattern.finditer(text):
-                    line_no = text.count("\n", 0, match.start()) + 1
-                    errors.append(f"[FRONTEND-GUARD] {label} in {rel}:{line_no}")
+            errors.extend(frontend_guard_errors(rel, text, strict_v2))
 
     # Also scan an external frontend_root if passed (e.g. checking a worktree before merge)
     if frontend_root and fe_src.is_dir() and fe_src.resolve() != FRONTEND_SRC.resolve():
@@ -118,11 +139,7 @@ def run_audit(*, strict_v2: bool = False, check_dist: bool = False, frontend_roo
             except (UnicodeDecodeError, OSError):
                 continue
             rel = fpath.relative_to(frontend_root)
-            patterns = list(FRONTEND_FORBIDDEN) + (list(COUNCIL_V2_FORBIDDEN) if strict_v2 else [])
-            for label, pattern in patterns:
-                for match in pattern.finditer(text):
-                    line_no = text.count("\n", 0, match.start()) + 1
-                    errors.append(f"[FRONTEND-GUARD] {label} in {rel}:{line_no}")
+            errors.extend(frontend_guard_errors(rel, text, strict_v2))
 
     if check_dist:
         if not fe_dist.is_dir():

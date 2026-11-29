@@ -27,6 +27,10 @@ from typing import Any
 import pytest
 
 from forensics import detectors, records_parser, sql_engine
+from forensics.tests.ch_ledger import requires_clickhouse
+
+# Each synthetic case loads into its own content-addressed ClickHouse case database.
+pytestmark = requires_clickhouse
 
 LEDGER_COLUMNS = [
     "Entry number",
@@ -176,26 +180,26 @@ def _build_synthetic_case(
     return tmp_path
 
 
+def _close_connections() -> None:
+    """Close and forget every cached ClickHouse case session."""
+    for con in list(sql_engine._CONNECTION_CACHE.values()):
+        try:
+            con.close()
+        except Exception:
+            pass
+    sql_engine._CONNECTION_CACHE.clear()
+
+
 @pytest.fixture()
 def isolated_raw_data(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     """Point forensics modules at tmp_path and clear caches before and after each test."""
     monkeypatch.setattr(records_parser, "RAW_DATA_DIR", tmp_path)
     monkeypatch.setattr(sql_engine, "RAW_DATA_DIR", tmp_path)
     records_parser._RECORDS_CACHE.clear()
-    for con in list(sql_engine._DUCKDB_CACHE.values()):
-        try:
-            con.close()
-        except Exception:
-            pass
-    sql_engine._DUCKDB_CACHE.clear()
+    _close_connections()
     yield tmp_path
     records_parser._RECORDS_CACHE.clear()
-    for con in list(sql_engine._DUCKDB_CACHE.values()):
-        try:
-            con.close()
-        except Exception:
-            pass
-    sql_engine._DUCKDB_CACHE.clear()
+    _close_connections()
 
 
 def test_payroll_post_termination_and_gap_detection(isolated_raw_data: Path) -> None:
@@ -380,7 +384,7 @@ def test_vendor_and_sales_rep_grouping_and_dynamic_fiscal_year(isolated_raw_data
 
     # Verify byte-identical determinism across a second fresh run
     records_parser._RECORDS_CACHE.clear()
-    sql_engine._DUCKDB_CACHE.clear()
+    _close_connections()
     b2 = detectors.run_all_detectors("grp_case")
     assert json.dumps(b1, sort_keys=True) == json.dumps(b2, sort_keys=True)
 

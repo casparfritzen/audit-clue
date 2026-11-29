@@ -19,4 +19,14 @@ export default defineConfig({
   preview: {
     proxy: apiProxy,
   },
+  build: {
+    rollupOptions: {
+      output: {
+        // The War-Room gateway serves only `assets/*.js` scripts, so emit the pdf.js worker
+        // (`pdf.worker.min.mjs`) with a `.js` extension.
+        assetFileNames: ({ names }) =>
+          names.some((name) => name.endsWith(".mjs")) ? "assets/[name]-[hash].js" : "assets/[name]-[hash][extname]",
+      },
+    },
+  },
 });

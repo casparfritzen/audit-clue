@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from collections import Counter, defaultdict
@@ -61,17 +62,25 @@ def _matches(terms: dict[str, str], labels: str) -> set[str]:
 
 
 def _install_role_macro(con: Any, macro: str, roles: dict[str, list[str]]) -> None:
-    """Compile exact role membership to constant lists on this case's connection."""
+    """Compile exact role membership to a content-named ClickHouse function and alias `macro` to it."""
     def literal(value: str) -> str:
-        """Quote a single DuckDB string literal."""
+        """Quote a single standard-SQL string literal (the connection adapts backslashes)."""
         return "'" + value.replace("'", "''") + "'"
 
-    choices = " ".join(
-        f"WHEN {literal(role)} THEN [{', '.join(map(literal, values))}]"
+    branches = [
+        f"role = {literal(role)}, [{', '.join(map(literal, values))}]"
         for role, values in roles.items() if values
-    )
-    lookup = f"CASE role {choices} ELSE []::VARCHAR[] END" if choices else "[]::VARCHAR[]"
-    con.execute(f"CREATE OR REPLACE MACRO {macro}(val, role) AS COALESCE(list_contains({lookup}, CAST(val AS VARCHAR)), false)")
+    ]
+    empty = "CAST([], 'Array(String)')"
+    lookup = f"multiIf({', '.join(branches)}, {empty})" if branches else empty
+    body = f"(val, role) -> coalesce(has({lookup}, toString(val)), false)"
+    name = f"ac_{macro}_{hashlib.sha256(body.encode()).hexdigest()[:16]}"
+    # Content-named, so an existing function is identical; a read-only runtime only calls it.
+    try:
+        con.execute(f"SELECT {name}('', '')")
+    except Exception:
+        con.execute(f"CREATE FUNCTION IF NOT EXISTS {name} AS {body}")
+    con.register_alias(macro, name)
 
 
 _PostingCounts = dict[str, list[tuple[str, int, int, int]]]
@@ -316,18 +325,21 @@ def resolve_ledger_roles(con: Any, chart: list[dict[str, str]]) -> dict[str, dic
             role: sorted(value for value, roles in by_value.items() if role in roles) for role in terms
         }
         _install_role_macro(con, f"{dimension}_is", resolved[dimension])
-    con.execute(
-        "CREATE TABLE ledger_role_profile AS SELECT ?::JSON AS profile, ?::JSON AS conflicts",
-        [json.dumps(resolved), json.dumps(account_conflicts + conflicts)],
-    )
+    con.role_profile = resolved
+    con.role_conflicts = account_conflicts + conflicts
     return resolved
+
+
+def _owning_connection(con: Any) -> Any:
+    """Return the connection that holds the resolved roles for a connection or cursor."""
+    return getattr(con, "_connection", con)
 
 
 def read_ledger_roles(con: Any) -> dict[str, dict[str, list[str]]]:
     """Read the immutable role mapping associated with this case connection."""
-    return json.loads(con.execute("SELECT profile FROM ledger_role_profile").fetchone()[0])
+    return _owning_connection(con).role_profile
 
 
 def read_ledger_role_conflicts(con: Any) -> list[dict[str, Any]]:
     """Read disagreements between role hints and observed posting behavior."""
-    return json.loads(con.execute("SELECT conflicts FROM ledger_role_profile").fetchone()[0])
+    return _owning_connection(con).role_conflicts

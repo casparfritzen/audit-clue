@@ -1,5 +1,4 @@
 clickhouse-connect>=1.0.0
-duckdb>=2.0.1
 fastapi>=0.163.2
 google-genai>=1.10.0
 httpx>=0.28.0

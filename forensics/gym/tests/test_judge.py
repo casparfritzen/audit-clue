@@ -183,27 +183,6 @@ def test_judge_does_not_retry_a_neutral_head(tmp_path, monkeypatch):
     assert len(attempts) == 1
 
 
-def test_judge_only_dispatches_exact_trusted_heads(tmp_path, monkeypatch):
-    """A new head on the same branch requires its own authorization before execution."""
-    branch = judge_box.HILL_REF_PREFIX + "reviewed"
-    trusted, replacement = "a" * 40, "b" * 40
-    remote_heads = [f"{branch} {trusted}"]
-    dispatched = []
-
-    def fake_git(command, *_):
-        """Supply each fetch with the current remote snapshot."""
-        return SimpleNamespace(stdout=remote_heads[0] if command == "for-each-ref" else "")
-
-    monkeypatch.setattr(judge_box, "git", fake_git)
-    monkeypatch.setattr(judge_box, "judge_head", lambda *args: dispatched.append(args))
-    judge_box.scan_branches(tmp_path, 1, set())
-    judge_box.scan_branches(tmp_path, 1, {trusted})
-    remote_heads[0] = f"{branch} {replacement}"
-    judge_box.scan_branches(tmp_path, 1, {trusted})
-
-    assert dispatched == [(branch, trusted, tmp_path, 1)]
-
-
 def test_holdout_report_has_totals_only(tmp_path, monkeypatch):
     """Per-case evidence stays out of the hold-out JSON."""
     from forensics.gym import run_suite

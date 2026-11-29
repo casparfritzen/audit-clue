@@ -1,5 +1,7 @@
 """Bound JSON request buffering before handing requests to FastAPI."""
 
+import re
+
 from starlette.datastructures import Headers
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -13,18 +15,23 @@ class RequestBodyLimit:
         app: ASGIApp,
         max_bytes: int,
         streamed_post_paths: frozenset[str] = frozenset(),
+        streamed_post_pattern: re.Pattern[str] | None = None,
     ) -> None:
-        """Install a write limit, with exact POST paths that bound their own streams."""
+        """Install a write limit, with POST paths (exact or one full-match pattern) that bound their own streams."""
         self.app = app
         self.max_bytes = max_bytes
         self.streamed_post_paths = streamed_post_paths
+        self.streamed_post_pattern = streamed_post_pattern
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         """Reject invalid lengths and bound memory before routing a request."""
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
-        if scope["method"] == "POST" and scope["path"] in self.streamed_post_paths:
+        if scope["method"] == "POST" and (
+            scope["path"] in self.streamed_post_paths
+            or (self.streamed_post_pattern is not None and self.streamed_post_pattern.fullmatch(scope["path"]))
+        ):
             await self.app(scope, receive, send)
             return
 

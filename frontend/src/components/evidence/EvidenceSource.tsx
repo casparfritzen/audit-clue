@@ -7,7 +7,7 @@
 import { ChevronLeft, ChevronRight, File as FileIcon } from "lucide-react";
 import { useEffect, useMemo, useState, type MouseEvent } from "react";
 import { evidenceExtension } from "../../state/caseIntake";
-import { evidenceFilename, type EvidenceFile } from "../../state/caseEvidence";
+import { evidenceFilename, type SourceEvidenceFile as EvidenceFile } from "../../state/caseEvidence";
 import type { DocViewResponse } from "../../types/contract";
 import { rowQuoteMatches, type IndexedQuote } from "../../utils/highlight";
 import { HighlightedText } from "../docview/HighlightedText";

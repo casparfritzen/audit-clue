@@ -26,11 +26,12 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 from fastapi import FastAPI, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 
-from backend import accuse, config, cortea, docview, leads, ledger, pbc, reading
+from backend import accuse, config, cortea, docview, evidence_actions, leads, ledger, pbc, reading
 from backend.request_limit import RequestBodyLimit
 from backend.schemas import (
     AccusationsResponse,
@@ -56,7 +57,8 @@ from backend.security import (
     validate_entry_number,
     validate_safe_id,
 )
-from evals.hydrogen_intake_app import UPLOAD_PATH, install_workbench_intake
+from evals.hydrogen_intake_app import UPLOAD_PATH, _read_body, install_workbench_intake
+from evals.hydrogen_intake_validation import MAX_SOURCE_BYTES, validate_upload_metadata
 
 config.load_env_file()
 logger = logging.getLogger("audit_clue.backend")
@@ -93,6 +95,7 @@ app.add_middleware(
     RequestBodyLimit,
     max_bytes=config.MAX_REQUEST_BODY_BYTES,
     streamed_post_paths=frozenset({UPLOAD_PATH}),
+    streamed_post_pattern=evidence_actions.VERSION_UPLOAD_PATH,
 )
 app.add_middleware(
     CORSMiddleware,
@@ -251,6 +254,79 @@ def post_reading(dataset: str, lead_id: str, body: ReadingRequestBody | None = N
     force = bool(body.force) if body else False
     logger.info("reading dataset=%s lead_id=%s force=%s", ds, clean, force)
     return reading.run_reading(ds, clean, force)
+
+
+# ---------------------------------------------------------------------------
+# Evidence library actions (additive; see backend/evidence_actions.py). 0 PBC units.
+# ---------------------------------------------------------------------------
+
+
+@app.get("/api/datasets/{dataset}/evidence/history")
+def evidence_history(dataset: str, request: Request) -> dict[str, Any]:
+    """Recorded re-extractions and new versions of held documents and released records."""
+    ds = validate_dataset(dataset)
+    _, events = evidence_actions.services(request.app)
+    return {"events": evidence_actions.history(events, ds)}
+
+
+@app.post("/api/datasets/{dataset}/evidence/{kind}/{subject_id}/re-extract")
+def evidence_reextract(dataset: str, kind: str, subject_id: str, request: Request) -> dict[str, Any]:
+    """Parse a stored original again on the server and record a `re_extracted` event."""
+    evidence_actions.require_same_origin(request)
+    ds = validate_dataset(dataset)
+    kind, clean = evidence_actions.validate_subject(kind, subject_id)
+    _, events = evidence_actions.services(request.app)
+    logger.info("evidence.re_extract dataset=%s kind=%s subject=%s", ds, kind, clean)
+    return {"event": evidence_actions.reextract(events, ds, kind, clean)}
+
+
+@app.post("/api/datasets/{dataset}/evidence/{kind}/{subject_id}/versions", status_code=201)
+async def evidence_new_version(dataset: str, kind: str, subject_id: str, request: Request) -> JSONResponse:
+    """Extract an uploaded replacement with Hydrogen intake and link it to the untouched original."""
+    evidence_actions.require_same_origin(request)
+    ds = validate_dataset(dataset)
+    kind, clean = evidence_actions.validate_subject(kind, subject_id)
+    document_type = request.query_params.get("document_type", "")
+    filename = request.query_params.get("filename", "")
+    media_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    with evidence_actions.intake_errors():
+        validate_upload_metadata(document_type, filename, media_type)
+    await run_in_threadpool(evidence_actions.subject_filename, ds, kind, clean)
+    intake, events = await run_in_threadpool(evidence_actions.services, request.app)
+    with evidence_actions.intake_errors():
+        source = await _read_body(request, MAX_SOURCE_BYTES, "The file exceeds the 8 MiB upload limit.")
+    logger.info("evidence.new_version dataset=%s kind=%s subject=%s bytes=%d", ds, kind, clean, len(source))
+    event = await run_in_threadpool(
+        evidence_actions.add_version, intake, events, ds, kind, clean, document_type, filename, media_type, source
+    )
+    return JSONResponse({"event": event}, status_code=201, headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/datasets/{dataset}/evidence/held/{doc_id}/download")
+def evidence_held_download(dataset: str, doc_id: str) -> Response:
+    """Original bytes of a held document, or its stored extracted text when the bytes are absent."""
+    ds = validate_dataset(dataset)
+    data, media_type, filename, representation = evidence_actions.held_download(ds, validate_safe_id(doc_id, "doc_id"))
+    headers = {
+        **evidence_actions.DOWNLOAD_HEADERS,
+        "Content-Disposition": f'attachment; filename="{filename}"',
+        "X-Evidence-Representation": representation,
+    }
+    return Response(content=data, media_type=media_type, headers=headers)
+
+
+@app.get("/api/datasets/{dataset}/evidence/versions/{document_id}/source")
+def evidence_version_source(dataset: str, document_id: str, request: Request) -> Response:
+    """Original bytes of a new version linked to one of this dataset's files."""
+    ds = validate_dataset(dataset)
+    intake, events = evidence_actions.services(request.app)
+    data, filename = evidence_actions.version_source(intake, events, ds, document_id)
+    headers = {
+        **evidence_actions.DOWNLOAD_HEADERS,
+        "Content-Disposition": f'attachment; filename="{filename}"',
+        "X-Evidence-Representation": "original",
+    }
+    return Response(content=data, media_type="application/octet-stream", headers=headers)
 
 
 # ---------------------------------------------------------------------------
