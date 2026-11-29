@@ -278,3 +278,9 @@ Set live-service values in a gitignored local `.env` or process environment (nev
 | `AUDIT_CLUE_STAGE_A`, `AUDIT_CLUE_STAGE_A_TIMEOUT_SECONDS` | Enable and bound ClickHouse Stage A scan | Final driver | unset |
 
 </details>
+
+## Aikido Security Scan Report
+
+Final Aikido scan on `audit-clue/main`: **0 Critical, 0 Dependency CVEs, 0 Exposed Secrets** (19 open findings total across SAST/mobile/code quality: 0 Critical, 2 High, 13 Medium, 4 Low; full details in [docs/SECURITY.md](docs/SECURITY.md)).
+
+![Aikido Final Security Report](docs/aikido-final-security-report.png)
