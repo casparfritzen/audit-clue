@@ -22,7 +22,6 @@ import {
   DATASETS,
   DRAFT_LIMITS,
   ENTRY_SEARCH_MIN_DIGITS,
-  PRACTICE_READ_ONLY,
 } from "../config";
 import type { Loadable } from "../state/loadable";
 import type { ImportedCase } from "../state/caseIntake";
@@ -601,8 +600,8 @@ export function SchemeQueue({
             <span className="ml-auto font-mono text-[11px] text-ink-4" title={evidenceCount === null ? "File count available after opening" : undefined}>{evidenceCount ?? "—"}</span>
             <kbd aria-hidden="true" className="rounded border border-line-strong px-1 font-mono text-[10px] text-ink-4">v</kbd>
           </button>
-          {!importedCase ? <div className={`grid gap-[6px] ${PRACTICE_READ_ONLY ? "grid-cols-1" : "grid-cols-2"}`}>
-            {!PRACTICE_READ_ONLY ? <button
+          {!importedCase ? <div className="grid grid-cols-2 gap-[6px]">
+            <button
               type="button"
               aria-pressed={activeDrawer === "tray"}
               onClick={onOpenTray}
@@ -623,7 +622,7 @@ export function SchemeQueue({
               >
                 {trayCount}/{DRAFT_LIMITS.maxDrafts}
               </span>
-            </button> : null}
+            </button>
 
             <button
               type="button"

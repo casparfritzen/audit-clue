@@ -1,19 +1,84 @@
-# Audit Clue Workbench
+# Audit Clue · Forensic AI Audit Workbench
 
-Audit Clue Workbench is a forensic accounting investigation system built for the Cortea track at Big Berlin Hack 2026. It runs deterministic anomaly detectors and corporate-record reconcilers across general ledgers at zero metered document cost, pulls individual entry bundles from the Cortea API through an idempotent disk cache, evaluates evidence using Google Gemini (`google-genai`) paired with deterministic gating rules, and exposes results through a FastAPI backend, React workbench and native SwiftUI workbench. It also includes an offline accusation replay harness and a standalone synthetic case gym (`LocalCorteaAPI` + four case generators) for precision, recall, and unit-cost evaluation without spending live Cortea quota.
+Audit Clue traces suspicious ledger entries back to the person who acted, the document that proves it and the policy that could clear them. ClickHouse Cloud ran three checks on **1.08 million ledger rows in 3.16 seconds**, and the investigator-led method found **59 of 60 culprits with zero wrong accusations** across three blind synthetic companies.
 
----
+**[Live Jury Walkthrough](https://bbh26-warroom-540563312067.europe-west1.run.app/jury)** · **[System Architecture](Design.md)** · **[iOS/iPadOS App](ios/README.md)**
+
+![5 partner technologies](https://img.shields.io/badge/partners-5-24384b)
+![279 tests passed in the recorded suite](https://img.shields.io/badge/regression_tests-279_passed-23684d)
+[![Aikido scan on Nov 29: 0 open dependency CVEs](https://img.shields.io/badge/dependency_CVEs-0_reported-23684d)](docs/SECURITY.md)
+![Web and native SwiftUI](https://img.shields.io/badge/clients-Web_%2B_SwiftUI-365d83)
+
+## Who changed the bank account?
+
+| Follow the transaction on iPad | Check the evidence on iPhone |
+|:---|:---|
+| <img src="ios/screenshots/ipad-mock-02-three-column-change-history.png" alt="Scheme queue, selected duplicate payment and the supplier’s account change history on iPad" width="760"> | <img src="ios/screenshots/iphone-mock-03-reading-nine-checks.png" alt="iPhone reading panel with a warning on the actor’s authority and a missing quote" width="215"> |
+| The ledger identifies the payment clerk. The change history identifies the manager who edited the supplier’s bank details. | The reviewer can see which checks passed, which need evidence and which quote could not be found. |
+
+Both captures use the native simulator with Practice fixtures. The React and SwiftUI clients share one FastAPI contract. [Simulator gallery and build instructions](ios/README.md)
+
+## How a lead becomes a claim
+
+```mermaid
+flowchart LR
+    CH["ClickHouse Cloud<br/>1.08M ledger rows"] --> D["Deterministic detectors<br/>and record reconciliation"]
+    D --> C["Cortea<br/>one entry per request"]
+    C --> G["Gemini 4<br/>multimodal reading"]
+    G --> E["9-check<br/>exoneration gate"]
+    E -->|Cleared or missing proof| H["Record reason or hold"]
+    E -->|Evidence supports claim| S["Human sign-off<br/>Vonage Verify v2 SMS 2FA"]
+```
+
+The scanner ranks leads using the ledger and free corporate records. Investigators spend document units only when an exhibit can resolve a question. Repeat requests reuse the cached bundle. [Evidence protocol and proof threshold](Design.md#auditor-agent-method)
+
+## Measured results
+
+| Evaluation | Result | How to read it |
+|---|---|---|
+| Cold Practice verifier | **6/6 culprits**, **0/8** known look-alikes flagged | Fresh model verdicts on held Practice documents. The original live investigation accumulated eight wrong filings while finding all six culprits. Its first run found one culprit and filed three wrong claims. |
+| Blind rehearsals, three unseen companies | **59/60**, **0 wrong** | Investigator-led method, 104 document units. The automatic pipeline found 0/60 on the same cases and 0/20 on a fourth. [Per-company scores](Design.md#blind-rehearsal-results) |
+| Full synthetic gym safety gate | **35/78**, **0 wrong** | Across nine tuning cases, the gate left 43 planted culprits unproven and used 385 units. [Gym contract](docs/GYM_CONTRACT.md) |
+| ClickHouse Cloud, Scale10 | **3.16 s** across **1.08M rows** | Combined time for duplicate payments, post-termination payroll and approval-limit checks. [Query timings](docs/CLICKHOUSE.md) |
+| Recorded regression run | **279 passed**, **1 skipped** | The full suite used organizer Practice fixtures. The live ClickHouse smoke test was skipped. [Test commands](#test-suite--security-pre-flight) |
+
+## Five partner integrations
+
+| Partner | Role in the investigation | Implementation |
+|---|---|---|
+| Cortea | Supplies the ledger and metered document bundles. Single-entry requests use idempotency keys and retain filing receipts. | [API client and cache](pbc_ai/cortea_client.py) |
+| Google DeepMind | Gemini 4 Neon and Hydrogen read exhibits, with 3.8 Flash available in the CLI. Structured GenAI logs record requested and actual models, prompt version, latency and quote count. | [Workbench reader](backend/reading.py) · [CLI investigator](pbc_ai/practice_loop.py) · [model routing](pbc_ai/config.py) |
+| ClickHouse Cloud | Hosts ledger and record tables for reconciliation, candidate mining, entry drill-down and experiment tracking. | [SQL aggregations](forensics/store/scan_backend.py) · [scheme miner](evals/scheme_miner.py) · [ledger API](backend/ledger.py) |
+| Vonage Verify v2 | Live SMS 2FA challenges the enrolled operator. The local sign-off sandbox emits its test code on server stderr. | [Verify client](pbc_ai/vonage_guard.py) · [sign-off route](backend/accuse.py) |
+| Aikido Security | Scans the repository. The companion local preflight checks credential signatures, unsafe document rendering and production-bundle hygiene. | [Repository scan results](docs/SECURITY.md) · [local preflight](evals/security_preflight.py) · [document rendering](backend/docview.py) |
+
+## Repository map
+
+```text
+backend/     FastAPI routes for ledger entries, exhibits, readings and sign-off
+forensics/   Ledger detectors, reconcilers, ClickHouse queries and case generators
+pbc_ai/      Cortea requests, Gemini readers, evidence gates and claim replay
+frontend/    React and TypeScript investigation workbench
+ios/         Native SwiftUI clients, simulator fixtures and screenshots
+evals/       Benchmarks, grading tools and security preflight
+docs/        Detector specifications, document formats and benchmark results
+```
 
 ## Clean-Clone Quick Start
 
-Run every command below from the repository root. (In the private team workspace the app lives in `app/audit-clue/`; in the public repository it is the root.)
+Clone the repository and run the remaining commands from its root.
+
+```bash
+git clone https://github.com/casparfritzen/audit-clue.git
+cd audit-clue
+```
 
 ### 1. Create a Python Virtual Environment
 
-Requires Python 3.12+.
+Use Python 3.12.
 
 ```bash
-python3 -m venv .venv
+python3.12 -m venv .venv
 .venv/bin/python -m pip install --upgrade pip
 .venv/bin/pip install -r requirements.txt
 ```
@@ -39,13 +104,13 @@ Requires Node.js (20+) and `pnpm`.
 (cd frontend && pnpm install --frozen-lockfile && pnpm run build)
 ```
 
-### 3. Configure Environment Variables
+### 3. Open the fixture-backed workbench
 
 ```bash
-cp .env.example .env
+(cd frontend && VITE_MOCK=1 pnpm run dev)
 ```
 
-Edit `.env` locally with your own credentials (never commit `.env`). See [Environment Variables](#environment-variables) below.
+Open the local URL printed by Vite and choose **Open practice demo**. For a real local scan, generate the synthetic dataset below. Both paths work without service credentials. For live services, create a local `.env` with the variables you need. [Environment variables](#environment-variables)
 
 ---
 
@@ -98,7 +163,7 @@ Output is written to `raw_data/<dataset>_leads.json`.
 For organizer Practice data only. Requires `raw_data/practice/`, `CORTEA_API_TOKEN`, and `GEMINI_API_KEY` for live Practice pulls, or runs offline against existing disk caches:
 
 ```bash
-# Dry-run on top 3 Practice leads (pulls PBC docs if not cached, evaluates with Gemini, does not accuse)
+# Pull uncached documents and read with Gemini, without filing accusations
 PYTHONPATH=. .venv/bin/python -m pbc_ai.practice_loop --max-leads 3 --dry-run
 
 # Offline before/after gate replay over already-cached Practice leads (0 HTTP calls, 0 units)
@@ -163,7 +228,7 @@ PYTHONPATH=. .venv/bin/python -m pytest forensics pbc_ai/tests backend/test_api.
 
 ## Environment Variables
 
-Copy `.env.example` to `.env` and set values locally. Never commit `.env` files.
+Set live-service values in a gitignored local `.env` or in the process environment.
 
 | Variable | Purpose | Required For | Default |
 |---|---|---|---|
@@ -173,7 +238,7 @@ Copy `.env.example` to `.env` and set values locally. Never commit `.env` files.
 | `CLICKHOUSE_PORT` | ClickHouse HTTP(S) interface port | ClickHouse connection | `8443` |
 | `CLICKHOUSE_USER` | ClickHouse username | ClickHouse connection | `default` |
 | `CLICKHOUSE_PASSWORD` | ClickHouse password | ClickHouse connection | empty |
-| `CLICKHOUSE_DATABASE` | Target ClickHouse database name | ClickHouse ingest & queries | `audit_clue` in template |
+| `CLICKHOUSE_DATABASE` | Target ClickHouse database name | ClickHouse ingest & queries | `audit_clue` |
 | `CLICKHOUSE_SECURE` | Set `false` for unencrypted local HTTP `:8123` | Local Docker ClickHouse | `true` |
 | `VONAGE_API_KEY` | Vonage Verify v2 API key | Live SMS OTP on accusation sign-off | empty (sandbox OTP) |
 | `VONAGE_API_SECRET` | Vonage Verify v2 API secret | Live SMS OTP on accusation sign-off | empty (sandbox OTP) |
@@ -181,7 +246,7 @@ Copy `.env.example` to `.env` and set values locally. Never commit `.env` files.
 | `VONAGE_TO_NUMBER` | Default recipient phone number for Verify v2 | Live Vonage SMS | empty |
 | `ALLOW_MAIN_CASE_PBC` | Safety lock enabling live Final PBC calls | Final dataset PBC requests | `false` |
 | `ALLOW_SUBMIT_ACCUSATION` | Safety lock enabling live Final accusations | Final dataset accusations | `false` |
-| `MAX_GEMINI_CALLS` | Legacy optional cap documented in `.env.example` | Reference | `0` |
+| `MAX_GEMINI_CALLS` | Legacy reference setting | Reference | `0` |
 | `PRACTICE_MAX_PBC_REQUESTS`, `PRACTICE_MAX_GEMINI_CALLS` | Practice investigator budgets | Practice loop | 150 pulls, 400 calls maximum |
 | `OPERATOR_PASSPHRASE` | First factor checked by the backend | Workbench sign-off, including sandbox | empty (sign-off refused) |
 | `READING_LIVE_GEMINI` | Permit live workbench reading with a configured key | New model readings | `true` |
@@ -198,26 +263,6 @@ Copy `.env.example` to `.env` and set values locally. Never commit `.env` files.
 | Workbench, `backend/reading.py` and `evals/reading_eval.py` | `gemini-4-neon`, then `gemini-4-hydrogen` | Validates structured quotes and runs nine checks. If live reading fails, the API reports that failure. |
 | Practice and Final CLI investigators | `gemini-4-neon`, `gemini-4-hydrogen`, then `gemini-3.8-flash` | Retries transient failures with backoff and supports a deterministic fallback. |
 | Auditor agent jury | Gemini Neon and Gemini Carbon | Independent verdicts must agree on person, act, and act and benefit document IDs. |
-
-## Partner technologies
-
-All five are live in the submission stack.
-
-| Partner | Where it runs | What it contributes |
-|---|---|---|
-| Cortea | `pbc_ai/cortea_client.py` | Rate-limited, idempotent single-entry document requests, cached evidence and accusation receipts. |
-| Google DeepMind | `google-genai` in the readers above | Structured evidence extraction. Workbench JSONL audit records include requested and actual model, prompt version, latency and quote count. |
-| ClickHouse Cloud | `forensics/store/`, `evals/scheme_miner.py`, `backend/ledger.py` | Hosts the ledger and record tables, reconciles transactions, mines candidates and serves entry drill-down. |
-| Vonage Verify v2 | `backend/accuse.py`, `pbc_ai/vonage_guard.py` | Challenges the enrolled phone after the operator enters the passphrase. In sandbox mode the code is printed only on server stderr. |
-| Aikido Security | Repository security scanning and `evals/security_preflight.py` | The local preflight checks credential signatures, unsafe rendering and retired UI behavior ahead of the external scan. |
-
-## Native iPhone and iPad workbench
-
-The SwiftUI client uses the same FastAPI contract as the v7 React workbench. On iPad, an investigator can keep the queue, case and exhibit in view together. On iPhone the same investigation opens as a navigation stack. Team Google sign-in gates the app. The first capture uses the local Practice backend. The second uses simulator fixtures to show document checks. [Build instructions and simulator gallery](ios/README.md)
-
-![iPad queue alongside a selected Practice case and its ledger entries](ios/screenshots/ipad-live-01-queue-case-entries.png)
-
-![iPhone reading panel showing the nine evidence checks on fixture documents](ios/screenshots/iphone-mock-03-reading-nine-checks.png)
 
 ## From a lead to a signed claim
 
@@ -237,14 +282,3 @@ AI auditor agent
 ```
 
 The agent reads all free records, reconciles the ledger, checks innocent explanations and full delegation coverage, then orders one entry per metered call. It re-ranks after each wave and stops when it has enough proof, the next pull cannot resolve a live question, or the budget is exhausted. The Workbench highlights verbatim quotes alongside nine deterministic checks and the claim must clear the citation gate. Both judges must say `PROVEN` for the same person and act with matching act and benefit document IDs. Doubt from the challenger puts the claim on hold. The human protocol requires the operator passphrase, Vonage SMS code, and an exact `SUBMIT <employee_id>` for each claim on the guarded CLI path. [Method and blind results](Design.md#auditor-agent-method)
-
-## Measured results and limitations
-
-| Evaluation | Outcome | Scope |
-|---|---|---|
-| Practice Run 1 | 1/6 culprits, 3 wrong | First live run, before the accusation gate. The completed Practice investigation eventually found 6/6 with 8 wrong accusations cumulatively. |
-| Cold Practice verifier | 6/6 culprits, 0/8 known look-alikes flagged | Cold replay reads held Practice documents and requests fresh model verdicts against known labels. Historical live filings remain in the cumulative total. |
-| Full synthetic gym safety gate | 35/78 proven, 0 wrong, 385 units | Nine tuning cases. The gate left 43 planted culprits unproven. |
-| Three unseen synthetic companies | Auditor agent method 59/60, zero wrong. Automatic pipeline 0/60 on the same companies. | The fourth blind company scored 0/20 with the pipeline. [Per-case counts and unit costs](Design.md#blind-rehearsal-results). |
-
-The public export omits organizer records and held evidence. Generated data exercises the scanner locally. Live Practice grading, SMS delivery and cloud services require their respective credentials.

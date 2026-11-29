@@ -1,5 +1,4 @@
 .env*
-!.env.example
 raw_data/
 *.csv
 *.gz

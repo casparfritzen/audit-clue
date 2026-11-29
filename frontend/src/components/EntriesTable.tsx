@@ -5,7 +5,7 @@
  */
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { PRACTICE_READ_ONLY } from "../config";
+import { HOSTED_WORKBENCH } from "../config";
 import type { DatasetKey, LeadDetail } from "../types/contract";
 import { formatUsd } from "../utils/format";
 import { PULL_STATE, TONE_BADGE } from "../utils/semantics";
@@ -63,7 +63,7 @@ export function EntriesTable({ dataset, lead, pendingPull, pbcLocked, initialOpe
   };
 
   const busy = pendingPull !== null;
-  const entriesNote = PRACTICE_READ_ONLY ? "Held evidence only" : pendingPull ? `Pulling ${pendingPull}…` : pbcLocked ? "PBC locked on Final" : "";
+  const entriesNote = HOSTED_WORKBENCH ? "Held evidence only" : pendingPull ? `Pulling ${pendingPull}…` : pbcLocked ? "PBC locked on Final" : "";
   const summaryPrefix = `${lead.entries.length} ${lead.entries.length === 1 ? "entry" : "entries"} · ${heldCount} held`;
 
   return (
@@ -109,8 +109,8 @@ export function EntriesTable({ dataset, lead, pendingPull, pbcLocked, initialOpe
             const pulling = pendingPull === entry.entry_number;
             const held = entry.pull === "held";
             const isNone = entry.pull === "no_evidence";
-            const isPull = !PRACTICE_READ_ONLY && !held && !isNone && !pbcLocked;
-            const isLocked = !PRACTICE_READ_ONLY && !held && !isNone && pbcLocked;
+            const isPull = !HOSTED_WORKBENCH && !held && !isNone && !pbcLocked;
+            const isLocked = !HOSTED_WORKBENCH && !held && !isNone && pbcLocked;
             const pullMeta = PULL_STATE[entry.pull];
             const people = [entry.preparer, entry.approver].filter(Boolean).join(", ");
             const pullLabel = pulling
@@ -190,7 +190,7 @@ export function EntriesTable({ dataset, lead, pendingPull, pbcLocked, initialOpe
                       </button>
                     ) : null}
 
-                    {held && !PRACTICE_READ_ONLY ? (
+                    {held && !HOSTED_WORKBENCH ? (
                       <button
                         type="button"
                         disabled={busy}

@@ -45,6 +45,7 @@ type Filter = (typeof FILTERS)[number]["id"];
 type Catalog = ReturnType<typeof useCaseEvidence>;
 
 const STATUS = {
+  released: { name: "Released", tone: "good", Icon: Check },
   held: { name: "Held", tone: "muted", Icon: Circle },
   extracted: { name: "Extracted", tone: "good", Icon: Check },
   model: { name: "Read by model", tone: "warn", Icon: FileText },
@@ -61,6 +62,11 @@ function matchesFilter(file: EvidenceFile, filter: Filter): boolean {
     if (filter === "review") return Boolean(file.reading?.quotes.some((quote) => quote.verified === "model_read_image"));
     return filter === "documents";
   }
+  if (file.kind === "released") {
+    if (filter === "review") return false;
+    const structured = file.record.format.startsWith("csv");
+    return filter === "records" ? structured : !structured;
+  }
   if (filter === "review") return file.evidence.status !== "extracted" || isEmptyTable(file.evidence);
   const isDocument = EVIDENCE_ROLES[file.evidence.role].group === "documents";
   return filter === "documents" ? isDocument : !isDocument;
@@ -69,6 +75,7 @@ function matchesFilter(file: EvidenceFile, filter: Filter): boolean {
 /** Summarizes the stored status using only known extraction and reading results. */
 function statusFor(file: EvidenceFile, busy: boolean) {
   if (busy) return STATUS.pending;
+  if (file.kind === "released") return STATUS.released;
   if (file.kind === "local") return isEmptyTable(file.evidence) ? STATUS.empty : STATUS[file.evidence.status];
   if (file.reading?.quotes.some((quote) => quote.verified === "model_read_image")) return STATUS.model;
   return STATUS.held;
@@ -115,13 +122,14 @@ function EvidencePanel({
     return () => window.removeEventListener("keydown", onEscape);
   }, [onClose]);
 
-  const { files, batches, busyIds, addFiles, updateFile, catalog } = data;
+  const { files, batches, busyIds, addFiles, updateFile, catalog, release } = data;
   const caseName = scope.kind === "imported" ? scope.caseData.client : scope.caseName;
   const phrase = query.trim().toLowerCase();
   const byBatch = batchId === null ? files : files.filter((file) => file.batchId === batchId);
   const searched = byBatch.filter((file) => [
     evidenceFilename(file),
-    file.kind === "held" ? file.meta.entry_number : EVIDENCE_ROLES[file.evidence.role].label,
+    file.kind === "held" ? file.meta.entry_number : file.kind === "released" ? file.record.path : EVIDENCE_ROLES[file.evidence.role].label,
+    file.kind === "released" ? file.record.title : "",
   ].some((value) => value.toLowerCase().includes(phrase)));
   const visible = searched.filter((file) => matchesFilter(file, filter));
   const inSource = files.find((file) => file.id === sourceId);
@@ -185,6 +193,13 @@ function EvidencePanel({
         </button>
       </header>
       {notice && <p className="evidence-notice" role="status">{notice}</p>}
+      {release.state.status === "loading" && <p className="evidence-notice" role="status">Loading released Final files…</p>}
+      {release.state.status === "error" && (
+        <div className="evidence-notice" role="alert">
+          {release.state.error}
+          {" "}<button type="button" className="evidence-text-button" onClick={release.retry}>Retry</button>
+        </div>
+      )}
       {catalog.pending && <p className="evidence-notice" role="status">Loading held documents…</p>}
       {!catalog.pending && catalog.failed > 0 && (
         <div className="evidence-notice" role="status">
@@ -207,7 +222,7 @@ function EvidencePanel({
                 return (
                   <button key={batch.id} type="button" className="evidence-import" aria-pressed={batchId === batch.id} onClick={() => chooseBatch(batch.id)}>
                     <span className="evidence-icon" data-tone={batch.kind === "held" ? "accent" : undefined}>
-                      {batch.kind === "held" ? <FileText size={13} aria-hidden="true" /> : <Upload size={13} aria-hidden="true" />}
+                      {batch.kind === "upload" ? <Upload size={13} aria-hidden="true" /> : <FileText size={13} aria-hidden="true" />}
                     </span>
                     <span>
                       <strong title={batch.label}>{batch.label}</strong>
@@ -240,7 +255,9 @@ function EvidencePanel({
                   const filename = evidenceFilename(file);
                   const subtitle = file.kind === "held"
                     ? `${file.meta.entry_number} · PBC document`
-                    : `${EVIDENCE_ROLES[file.evidence.role].label} · ${evidenceSize(file.evidence.file.size)}`;
+                    : file.kind === "released"
+                      ? `[${file.record.format.toUpperCase()}] ${file.record.title || file.record.path}`
+                      : `${EVIDENCE_ROLES[file.evidence.role].label} · ${evidenceSize(file.evidence.file.size)}`;
                   return (
                     <button
                       className="evidence-file"
@@ -252,7 +269,7 @@ function EvidencePanel({
                     >
                       <span className="evidence-icon"><EvidenceFileIcon file={file} size={15} /></span>
                       <span className="evidence-file-text">
-                        <strong title={filename}>{filename}</strong><small>{subtitle}</small>
+                        <strong title={file.kind === "released" ? file.record.path : filename}>{filename}</strong><small title={subtitle}>{subtitle}</small>
                       </span>
                       <span className="evidence-status" data-tone={tone}>
                         <Icon size={12} className={busyIds.has(file.id) ? "evidence-spin" : undefined} aria-hidden="true" /> {name}
@@ -262,7 +279,7 @@ function EvidencePanel({
                 })}
                 {visible.length === 0 && (
                   <p className="evidence-empty">
-                    {files.length > 0 ? "No files match." : catalog.pending ? "Loading files…" : "No evidence files are available for this case yet."}
+                    {files.length > 0 ? "No files match." : catalog.pending || release.state.status === "loading" ? "Loading files…" : "No evidence files are available for this case yet."}
                   </p>
                 )}
               </div>
@@ -293,7 +310,8 @@ function EvidencePanel({
 export function EvidenceLibrary({ open, scope, onCountChange, ...props }: EvidenceLibraryProps) {
   const data = useCaseEvidence(scope, open);
   const key = evidenceScopeKey(scope);
-  const count = data.catalog.complete ? data.files.length : null;
+  const releasePending = data.release.state.status === "loading" || data.release.state.status === "error";
+  const count = data.catalog.complete && !releasePending ? data.files.length : null;
 
   useEffect(() => {
     onCountChange(key, count);

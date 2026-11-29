@@ -1,7 +1,7 @@
 /** Owns the workbench's login gate and keeps local development separate from deployed sessions. */
 import { useCallback, useEffect, useState } from "react";
 import { endGoogleSession, readSession, startGoogleSignIn, takeSignInProblem, type SessionAccount, type SessionResult } from "../api/session";
-import { MOCK_ENABLED, PRACTICE_READ_ONLY } from "../config";
+import { MOCK_ENABLED, HOSTED_WORKBENCH } from "../config";
 
 export type SessionState =
   | { status: "loading" }
@@ -16,7 +16,7 @@ export type SessionMode = "google" | "demo" | "local";
 /** The War-Room has a Google session endpoint. A standalone production build uses its backend directly. */
 export function getSessionMode(): SessionMode {
   const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname);
-  if (PRACTICE_READ_ONLY || (import.meta.env.DEV && !loopback)) {
+  if (HOSTED_WORKBENCH || (import.meta.env.DEV && !loopback)) {
     return "google";
   }
   return MOCK_ENABLED ? "demo" : "local";

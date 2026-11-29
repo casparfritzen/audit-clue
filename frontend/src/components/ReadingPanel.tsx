@@ -7,7 +7,7 @@
  */
 import { ChevronDown, ChevronRight, ChevronUp, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { BLOCKING_CHECKS, CHECK_GROUPS, CHECK_LABELS, PRACTICE_READ_ONLY } from "../config";
+import { BLOCKING_CHECKS, CHECK_GROUPS, CHECK_LABELS, HOSTED_WORKBENCH } from "../config";
 import type { ReadingUi } from "../state/useWorkbench";
 import type { CheckCode, CheckStatus, DocMeta, LeadDetail } from "../types/contract";
 import { docDisplayName, exhibitLetter, shortSourceName } from "../utils/docHelpers";
@@ -446,8 +446,8 @@ export function ReadingPanel({
                 <span className="max-w-[340px] text-[12.5px] text-ink-3 [text-wrap:pretty]">
                   {lead.state === "lookalike"
                     ? "A dated disclosure clears this scheme."
-                    : PRACTICE_READ_ONLY
-                      ? "This preview shows checks from previously held evidence. This scheme has no held documents."
+                    : HOSTED_WORKBENCH
+                      ? "This scheme has no held documents. Released records are available in Evidence."
                       : "The nine checks run on held documents. Pull one entry first."}
                 </span>
                 {lead.state !== "lookalike" ? (
@@ -459,13 +459,6 @@ export function ReadingPanel({
                     Go to Entries
                   </button>
                 ) : null}
-              </>
-            ) : PRACTICE_READ_ONLY ? (
-              <>
-                <span className="text-[14px] font-medium text-ink">No saved reading</span>
-                <span className="max-w-[340px] text-[12.5px] text-ink-3">
-                  Open the held exhibits to review the evidence directly.
-                </span>
               </>
             ) : readingUi.status === "loading" ? (
               <>

@@ -9,7 +9,7 @@
  * - The dev mock adapter loads only inside `vite dev` with `VITE_MOCK=1`. The guarded dynamic
  *   import is dead code in `vite build`, so no fixture reaches `dist/`.
  */
-import { API_BASE, MOCK_ENABLED, PRACTICE_READ_ONLY, TIMEOUTS_MS } from "../config";
+import { API_BASE, MOCK_ENABLED, HOSTED_WORKBENCH, TIMEOUTS_MS } from "../config";
 import type {
   AccusationsResponse,
   ConfirmRequest,
@@ -77,7 +77,9 @@ function asArray<T>(value: unknown): T[] {
 
 /** Real transport: `fetch` with an abort timeout. Bodies are parsed as JSON when possible. */
 const fetchTransport: Transport = async ({ method, path, body, timeoutMs }) => {
-  if (PRACTICE_READ_ONLY && method !== "GET") return { status: 405, body: { error: "Practice preview is read-only" } };
+  if (HOSTED_WORKBENCH && method !== "GET" && !path.endsWith("/reading")) {
+    return { status: 405, body: { error: "Paid pulls and accusation submissions are locked" } };
+  }
   const controller = new AbortController();
   let timedOut = false;
   const timer = window.setTimeout(() => {

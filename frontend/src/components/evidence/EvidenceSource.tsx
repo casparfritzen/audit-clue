@@ -33,7 +33,7 @@ interface SourceCursor {
 
 /** Resolves a structured preview only from a real parser response. */
 function tableSource(file: EvidenceFile, doc: DocViewResponse | null): TableSource | null {
-  if (file.kind === "held") {
+  if (file.kind !== "local") {
     return doc?.view.kind === "table"
       ? { headers: doc.view.columns, rows: doc.view.rows, limited: doc.view.truncated }
       : null;
@@ -176,6 +176,7 @@ export function EvidenceSource({ file, fields, parser, remoteDoc, pending, error
   const activeQuoteIndex = cursor ? quotes.find((quote) => quote.text === cursor.value)?.index ?? null : null;
   const linkedFields = fields.filter((field) =>
     field.tag === "Confirmed" || field.tag === "Quoted" ||
+    (file.kind === "released" && table?.headers.includes(field.value)) ||
     (source?.kind === "text" && field.value !== "" && source.text.includes(field.value)));
   const original = file.kind === "local" ? file.evidence.file : null;
   const showOriginal = original && /^(png|jpg|jpeg)$/.test(evidenceExtension(original.name));

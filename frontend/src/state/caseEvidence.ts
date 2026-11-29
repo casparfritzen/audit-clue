@@ -1,6 +1,8 @@
-/** Builds a case's evidence catalog from held documents and browser-session uploads. */
+/** Builds a case's catalog from the published release, held documents, and session uploads. */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getLeadDetail } from "../api/client";
+import { listReleasedRecords, type ReleasedRecord } from "../api/releasedEvidence";
+import { HOSTED_WORKBENCH } from "../config";
 import type { DatasetKey, DocMeta, LeadDetail, ReadingQuote } from "../types/contract";
 import {
   classifyEvidence,
@@ -12,6 +14,7 @@ import {
   type ImportedCase,
   type ImportedEvidence,
 } from "./caseIntake";
+import { useKeyedFetch } from "./useKeyedFetch";
 
 export type EvidenceScope =
   | {
@@ -60,24 +63,33 @@ export interface HeldEvidenceFile {
   reading: HeldReading | null;
 }
 
-export type EvidenceFile = LocalEvidenceFile | HeldEvidenceFile;
+interface ReleasedEvidenceFile {
+  kind: "released";
+  id: string;
+  batchId: string;
+  record: ReleasedRecord;
+}
+
+export type EvidenceFile = LocalEvidenceFile | HeldEvidenceFile | ReleasedEvidenceFile;
 
 interface EvidenceBatch {
   id: string;
   label: string;
   date: string | null;
-  kind: "upload" | "held";
+  kind: "upload" | "held" | "released";
 }
 
 const MAX_PARALLEL_READS = 4;
+const RELEASE_BATCH: EvidenceBatch = { id: "released-final", label: "Released Final dataset", date: null, kind: "released" };
 
 /** Derives the same stable key for the sidebar's count and session changes. */
 export function evidenceScopeKey(scope: EvidenceScope): string {
   return scope.kind === "dataset" ? scope.dataset : scope.caseData.id;
 }
 
-/** Displays a known filename from either catalog. */
+/** Displays the file's basename and keeps the directory available for search and provenance. */
 export function evidenceFilename(file: EvidenceFile): string {
+  if (file.kind === "released") return file.record.path.split("/").at(-1) || file.record.path;
   return file.kind === "held" ? file.meta.filename : file.evidence.file.name;
 }
 
@@ -237,6 +249,12 @@ const EMPTY_CHANGES: SessionChanges = { files: [], batches: [] };
 export function useCaseEvidence(scope: EvidenceScope, open: boolean) {
   const scopeKey = evidenceScopeKey(scope);
   const catalog = useHeldCatalog(scope, open);
+  const releaseKey = HOSTED_WORKBENCH && scope.kind === "dataset" && scope.dataset === "final" ? RELEASE_BATCH.id : null;
+  const releaseCache = useRef(new Map<string, ReleasedRecord[]>());
+  const release = useKeyedFetch(releaseCache.current, releaseKey, listReleasedRecords);
+  const releaseFiles = useMemo(() => release.state.data?.map((record): ReleasedEvidenceFile => ({
+    kind: "released", id: `released:${record.id}`, batchId: RELEASE_BATCH.id, record,
+  })) ?? [], [release.state.data]);
   const [changesByCase, setChangesByCase] = useState<Record<string, SessionChanges>>({});
   const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(() => new Set());
   const processing = useRef(new Set<string>());
@@ -248,8 +266,8 @@ export function useCaseEvidence(scope: EvidenceScope, open: boolean) {
     const local = new Map(initialFiles.map((file) => [file.id, file]));
     for (const file of changes.files) local.set(file.id, file);
     const newest = [...local.values()].sort((a, b) => b.addedAt.localeCompare(a.addedAt));
-    return [...newest, ...catalog.files];
-  }, [catalog.files, changes.files, initialFiles]);
+    return [...newest, ...releaseFiles, ...catalog.files];
+  }, [catalog.files, changes.files, initialFiles, releaseFiles]);
 
   const batches: EvidenceBatch[] = useMemo(() => {
     const held = new Map<string, EvidenceBatch>();
@@ -259,8 +277,9 @@ export function useCaseEvidence(scope: EvidenceScope, open: boolean) {
     const imported: EvidenceBatch[] = caseData
       ? [{ id: "initial", label: "Initial bundle", date: caseData.importedAt, kind: "upload" }]
       : [];
-    return [...changes.batches, ...imported, ...held.values()];
-  }, [caseData, catalog.files, changes.batches]);
+    const released = releaseFiles.length > 0 ? [RELEASE_BATCH] : [];
+    return [...changes.batches, ...imported, ...released, ...held.values()];
+  }, [caseData, catalog.files, changes.batches, releaseFiles.length]);
 
   const update = useCallback((apply: (before: SessionChanges) => SessionChanges) => {
     setChangesByCase((all) => ({ ...all, [scopeKey]: apply(all[scopeKey] ?? EMPTY_CHANGES) }));
@@ -365,5 +384,5 @@ export function useCaseEvidence(scope: EvidenceScope, open: boolean) {
     return null;
   };
 
-  return { files, batches, busyIds, addFiles, updateFile, catalog };
+  return { files, batches, busyIds, addFiles, updateFile, catalog, release };
 }

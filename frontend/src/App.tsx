@@ -16,7 +16,7 @@ import { SignOffModal } from "./components/SignOffModal";
 import { SignOffTray } from "./components/SignOffTray";
 import { StandingClaimsDrawer } from "./components/StandingClaimsDrawer";
 import { ToastNotice, type ToastNoticeData } from "./components/ToastNotice";
-import { CHECK_ORDER, DATASET_COMPANIES, DATASETS, DRAFT_LIMITS, MOCK_ENABLED, PRACTICE_READ_ONLY, SIDEBAR_BOUNDS } from "./config";
+import { CHECK_ORDER, DEFAULT_DATASET, DATASET_COMPANIES, DATASETS, DRAFT_LIMITS, MOCK_ENABLED, HOSTED_WORKBENCH, SIDEBAR_BOUNDS } from "./config";
 import type { ImportedCase } from "./state/caseIntake";
 import { useSession } from "./state/useSession";
 import { useTheme, type Theme } from "./state/useTheme";
@@ -98,11 +98,11 @@ function Workbench({ theme, onToggleTheme, onSignOut }: {
 
   const liveHealth = wb.health.status === "error" ? null : wb.health.data;
   const availableDatasets = useMemo(
-    (): DatasetKey[] => PRACTICE_READ_ONLY ? ["practice"] : liveHealth?.datasets.length ? liveHealth.datasets : [...DATASETS],
+    (): DatasetKey[] => HOSTED_WORKBENCH ? [DEFAULT_DATASET] : liveHealth?.datasets.length ? liveHealth.datasets : [...DATASETS],
     [liveHealth]
   );
-  const pbcLocked = dataset === "final" && liveHealth?.locks.final_pbc === true;
-  const accuseLocked = dataset === "final" && liveHealth?.locks.final_accuse === true;
+  const pbcLocked = HOSTED_WORKBENCH || dataset === "final" && liveHealth?.locks.final_pbc === true;
+  const accuseLocked = HOSTED_WORKBENCH || dataset === "final" && liveHealth?.locks.final_accuse === true;
 
   const bootCalls = useMemo(
     () => [
@@ -135,7 +135,7 @@ function Workbench({ theme, onToggleTheme, onSignOut }: {
     : { kind: "dataset", dataset, caseName: DATASET_COMPANIES[dataset], heldLeadIds, currentLead: lead, leadsKnown: wb.leads.data !== null };
   const evidenceCount = importedCase
     ? evidenceCounts[importedCase.id] ?? importedCase.fileList.length
-    : evidenceCounts[dataset] ?? (heldLeadIds.length === 0 && wb.leads.status === "ready" ? 0 : null);
+    : evidenceCounts[dataset] ?? (!HOSTED_WORKBENCH && heldLeadIds.length === 0 && wb.leads.status === "ready" ? 0 : null);
 
   /** Remembers the library's count without using an unenumerated dataset as a total. */
   const updateEvidenceCount = useCallback((scopeKey: string, count: number | null) => {
@@ -482,7 +482,7 @@ function Workbench({ theme, onToggleTheme, onSignOut }: {
             <h1 className="m-0 min-w-0 truncate text-[15.5px] font-medium text-ink">
               {importedCase?.client ?? lead?.title ?? (offline || wb.leads.data ? "Audit Clue Workbench" : "Loading scheme…")}
             </h1>
-            {!importedCase && dataset === "final" && liveHealth ? (
+            {!importedCase && !HOSTED_WORKBENCH && dataset === "final" && liveHealth ? (
               <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[11.5px] text-warn">
                 <Lock size={11} aria-hidden="true" />
                 Final · {pbcLocked ? "PBC locked" : "PBC open"} · {accuseLocked ? "accusations locked" : "accusations open"}
@@ -493,9 +493,9 @@ function Workbench({ theme, onToggleTheme, onSignOut }: {
                 MOCK
               </span>
             ) : null}
-            {PRACTICE_READ_ONLY && !importedCase ? (
+            {HOSTED_WORKBENCH && !importedCase ? (
               <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[11.5px] text-warn">
-                <Lock size={11} aria-hidden="true" /> Practice · Read-only
+                <Lock size={11} aria-hidden="true" /> Final · PBC locked
               </span>
             ) : null}
           </div>
@@ -526,7 +526,7 @@ function Workbench({ theme, onToggleTheme, onSignOut }: {
             </button>
           </div>
 
-          {!PRACTICE_READ_ONLY ? <div className="flex shrink-0 items-center gap-1.5 min-[761px]:ml-2">
+          <div className="flex shrink-0 items-center gap-1.5 min-[761px]:ml-2">
             <button
               type="button"
               disabled={rereadDisabled}
@@ -544,7 +544,7 @@ function Workbench({ theme, onToggleTheme, onSignOut }: {
             >
               {draftLabel}
             </button>
-          </div> : null}
+          </div>
           </> : null}
         </header>
 
@@ -681,6 +681,7 @@ function Workbench({ theme, onToggleTheme, onSignOut }: {
           leftOffsetPx={sidebarWidth + 18}
           onRemove={(draftId) => tray.removeDraft(dataset, draftId)}
           onReview={() => {
+            if (accuseLocked) return;
             setDrawer(null);
             setSignOff({ dataset, batch: [...drafts] });
           }}

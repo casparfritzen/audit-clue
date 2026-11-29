@@ -6,18 +6,18 @@ import type { CheckCode, DatasetKey } from "./types/contract";
 
 const envApiBase = import.meta.env.VITE_API_BASE?.trim();
 
-/** The hosted v8 build reads only the existing Practice records and held evidence. */
-export const PRACTICE_READ_ONLY = import.meta.env.VITE_WARROOM_PRACTICE === "1";
+/** The hosted Workbench uses the Final release and the War-Room gateway. */
+export const HOSTED_WORKBENCH = import.meta.env.VITE_WARROOM_WORKBENCH === "1";
 
 /** FastAPI origin. Defaults to same-origin (`""`) so `/api` routes work via Vite dev/preview or reverse proxy. */
 export const API_BASE: string =
-  PRACTICE_READ_ONLY ? import.meta.env.BASE_URL.replace(/\/+$/, "") : envApiBase?.replace(/\/+$/, "") ?? "";
+  HOSTED_WORKBENCH ? import.meta.env.BASE_URL.replace(/\/+$/, "") : envApiBase?.replace(/\/+$/, "") ?? "";
 
 /** Enables the local Vite development fixtures. Production builds use the backend. */
 export const MOCK_ENABLED = import.meta.env.DEV && import.meta.env.VITE_MOCK === "1";
 
 export const DATASETS: readonly DatasetKey[] = ["practice", "final"];
-export const DEFAULT_DATASET: DatasetKey = "practice";
+export const DEFAULT_DATASET: DatasetKey = HOSTED_WORKBENCH ? "final" : "practice";
 export const DATASET_LABELS: Record<DatasetKey, string> = { practice: "Practice", final: "Final" };
 export const DATASET_COMPANIES: Record<DatasetKey, string> = {
   practice: "Anron Manufacturing, Inc.",
@@ -27,8 +27,8 @@ export const DATASET_COMPANIES: Record<DatasetKey, string> = {
 /** Request timeouts in milliseconds. Metered and write calls use the 90 s contract timeout. */
 export const TIMEOUTS_MS = {
   session: 6_000,
-  health: PRACTICE_READ_ONLY ? 28_000 : 6_000,
-  read: PRACTICE_READ_ONLY ? 30_000 : 15_000,
+  health: HOSTED_WORKBENCH ? 28_000 : 6_000,
+  read: HOSTED_WORKBENCH ? 30_000 : 15_000,
   pbcRequest: 90_000,
   reading: 120_000,
   start2fa: 30_000,

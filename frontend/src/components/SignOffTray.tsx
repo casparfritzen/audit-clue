@@ -5,11 +5,12 @@
  */
 import { X } from "lucide-react";
 import { useEffect } from "react";
-import { DATASET_LABELS, DRAFT_LIMITS } from "../config";
+import { DATASET_LABELS, DRAFT_LIMITS, HOSTED_WORKBENCH } from "../config";
 import type { ReceiptBatch, TrayDraft } from "../state/useTray";
 import type { DatasetKey, ReceiptOutcome } from "../types/contract";
 import { formatClock } from "../utils/format";
 import { RECEIPT_OUTCOME } from "../utils/semantics";
+import { VerifySms } from "./VerifySms";
 
 export interface SignOffTrayProps {
   dataset: DatasetKey;
@@ -66,7 +67,9 @@ export function SignOffTray({
   }, [onClose]);
 
   const batchSummary = batch ? summarizeBatch(batch) : "";
-  const signoffDisabled = drafts.length === 0 || accuseLocked;
+  const signoffDisabled = HOSTED_WORKBENCH || drafts.length === 0 || accuseLocked;
+  const signoffStatus = HOSTED_WORKBENCH ? "Submissions locked" :
+    accuseLocked ? "Accusations locked on Final" : "One SMS code signs the batch";
 
   return (
     <div className="fixed inset-0 z-50 bg-backdrop/25" onClick={onClose}>
@@ -96,6 +99,7 @@ export function SignOffTray({
         </header>
 
         <div className="min-h-0 flex-1 overflow-y-auto">
+          {HOSTED_WORKBENCH && dataset === "final" && <VerifySms />}
           {drafts.length === 0 ? (
             <p className="m-0 p-4 text-[12px] text-pretty text-ink-3">
               Nothing queued. Open a scheme where the documents prove an actor, then use Draft accusation.
@@ -154,7 +158,7 @@ export function SignOffTray({
 
         <footer className="flex shrink-0 items-center gap-2 border-t border-line px-4 py-3">
           <span className={`text-[11.5px] ${accuseLocked ? "text-warn" : "text-ink-muted"}`}>
-            {accuseLocked ? "Accusations locked on Final" : "One SMS code signs the batch"}
+            {signoffStatus}
           </span>
           <button
             type="button"

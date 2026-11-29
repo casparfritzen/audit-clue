@@ -2,6 +2,7 @@
 import { ArrowUpRight, Download, FileText, FileUp, RefreshCw, ScanSearch, Table2, TriangleAlert } from "lucide-react";
 import { useCallback, useRef } from "react";
 import { getDocumentView } from "../../api/client";
+import { getReleasedRecord, releasedRecordDownload } from "../../api/releasedEvidence";
 import { EVIDENCE_ACCEPT, EVIDENCE_ROLES, evidenceSize, type EvidenceField } from "../../state/caseIntake";
 import { confirmedLedgerFields, evidenceFilename, isEmptyTable, type EvidenceFile } from "../../state/caseEvidence";
 import { useKeyedFetch } from "../../state/useKeyedFetch";
@@ -26,7 +27,7 @@ interface EvidenceDetailProps {
 export function EvidenceFileIcon({ file, size }: { file: EvidenceFile; size: number }) {
   const isStructured = file.kind === "local"
     ? file.evidence.source?.kind === "table" || EVIDENCE_ROLES[file.evidence.role].group !== "documents"
-    : /csv|spreadsheet/.test(file.meta.content_type);
+    : file.kind === "released" ? file.record.format.startsWith("csv") : /csv|spreadsheet/.test(file.meta.content_type);
   return isStructured ? <Table2 size={size} aria-hidden="true" /> : <FileText size={size} aria-hidden="true" />;
 }
 
@@ -38,6 +39,10 @@ export function evidenceDate(date: string | null): string | null {
 
 /** Formats only metadata actually supplied by the file or the held-document contract. */
 function metadata(file: EvidenceFile): string {
+  if (file.kind === "released") {
+    const { format, bytes, sha256 } = file.record;
+    return `${format.toUpperCase()} · ${evidenceSize(bytes)} · SHA ${sha256.slice(0, 12)}`;
+  }
   if (file.kind === "local") {
     const { role, file: original, sha256 } = file.evidence;
     return [EVIDENCE_ROLES[role].label, evidenceSize(original.size), sha256 ? `SHA ${sha256.slice(0, 12)}` : null]
@@ -58,6 +63,13 @@ function displayFields(file: EvidenceFile, doc: DocViewResponse | null): Display
   const metadataFields: DisplayField[] = view.kind === "table"
     ? view.meta.map(([label, value]) => ({ label, value }))
     : [];
+  if (file.kind === "released") {
+    if (view.kind === "table") {
+      return [...metadataFields, ...view.columns.map((value, index) => ({ label: `Column ${index + 1}`, value }))];
+    }
+    if (view.kind === "image") return [{ label: "Pages", value: String(view.pages.length) }];
+    return [{ label: "Title", value: file.record.title || evidenceFilename(file) }];
+  }
   const quotes: DisplayField[] = file.reading?.quotes.flatMap((quote) => {
     if (quote.verified === "not_found") return [];
     return [{ label: "Quote", value: quote.text, tag: quote.verified === "text_match" ? "Quoted" : "Read by model" }];
@@ -81,22 +93,28 @@ export function EvidenceDetail({ file, source, busy, onViewSource, onBack, onUpd
   const cache = useRef(new Map<string, DocViewResponse>());
   const heldDataset = file.kind === "held" ? file.dataset : null;
   const heldId = file.kind === "held" ? file.meta.document_id : null;
+  const releasedId = file.kind === "released" ? file.record.id : null;
   const load = useCallback(() => {
+    if (releasedId !== null) return getReleasedRecord(releasedId);
     if (heldDataset === null || heldId === null) return Promise.reject(new Error("A held document was not selected."));
     return getDocumentView(heldDataset, heldId);
-  }, [heldDataset, heldId]);
-  const { state, retry } = useKeyedFetch(cache.current, heldId ? `${heldDataset}:${heldId}` : null, load);
+  }, [heldDataset, heldId, releasedId]);
+  const { state, retry } = useKeyedFetch(cache.current, file.kind === "local" ? null : file.id, load);
 
   const name = evidenceFilename(file);
   const fields = displayFields(file, state.data);
-  const parser = file.kind === "local" ? file.evidence.parser : state.data ? "Cortea document view" : null;
+  const parser = file.kind === "local" ? file.evidence.parser
+    : state.data && file.kind === "released" ? { table: "CSV reader", text: "HTML text extraction", image: "PDF rasterizer" }[state.data.view.kind]
+      : state.data ? "Cortea document view" : null;
   const history = file.kind === "local"
     ? file.history
-    : [
+    : file.kind === "released"
+      ? [{ action: "Released with the Final dataset", detail: file.record.path, date: null }]
+      : [
         { action: "Held via PBC", date: null, detail: file.meta.entry_number },
         ...(file.reading ? [{ action: "Read", date: file.reading.date, detail: file.reading.model }] : []),
       ];
-  const hasSource = file.kind === "held" || file.evidence.source !== null;
+  const hasSource = file.kind !== "local" || file.evidence.source !== null;
   const remoteError = state.status === "error" ? state.error : null;
 
   if (source) {
@@ -119,7 +137,11 @@ export function EvidenceDetail({ file, source, busy, onViewSource, onBack, onUpd
       <div className="evidence-detail-scroll">
         <div className="evidence-file-heading">
           <span className="evidence-icon"><EvidenceFileIcon file={file} size={18} /></span>
-          <div><h2>{name}</h2><p>{metadata(file)}</p></div>
+          <div>
+            <h2>{name}</h2>
+            <p>{metadata(file)}</p>
+            {file.kind === "released" && file.record.title && file.record.title !== name && <p>{file.record.title}</p>}
+          </div>
         </div>
         {file.kind === "local" && (file.evidence.status !== "extracted" || isEmptyTable(file.evidence)) && (
           <div className="evidence-detail-note" data-tone={file.evidence.status === "failed" ? "bad" : undefined}>
@@ -204,6 +226,13 @@ export function EvidenceDetail({ file, source, busy, onViewSource, onBack, onUpd
             aria-label="Download original"
             onClick={() => downloadOriginal(file.evidence.file)}
           ><Download size={15} aria-hidden="true" /></button>
+        </footer>
+      )}
+      {file.kind === "released" && (
+        <footer className="evidence-actions">
+          <a className="evidence-button" href={releasedRecordDownload(file.record.id)} download={name}>
+            <Download size={15} aria-hidden="true" /> Download original
+          </a>
         </footer>
       )}
     </aside>
