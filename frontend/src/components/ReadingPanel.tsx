@@ -1,7 +1,7 @@
 /**
- * Checks & Reading Panel (v7 floating-sheet archival workbench).
+ * Checks & Reading Panel (v8 handover §3, Checks tab — left half of the 58/42 split).
  * Renders the top segmented check-count filter bar, blocking-check alert banner,
- * sticky 3-column grouped checks table (`Attribution`, `Exemptions`, `Ledger and evidence`)
+ * sticky Name | Result 118px | Source 112px grouped checks table (`Attribution`, `Exemptions`, `Ledger and evidence`)
  * with expandable details and inline exhibit quotes, collapsible `Quotes` group,
  * honest empty/loading/503 states, and the bottom draft-eligibility note strip.
  */
@@ -12,7 +12,7 @@ import type { ReadingUi } from "../state/useWorkbench";
 import type { CheckCode, CheckStatus, DocMeta, LeadDetail } from "../types/contract";
 import { docDisplayName, exhibitLetter, shortSourceName } from "../utils/docHelpers";
 import { evaluateDraft, orderedChecks, type OrderedCheck } from "../utils/draftRules";
-import { formatClock } from "../utils/format";
+import { formatClock, formatCount, plural } from "../utils/format";
 import { indexQuotes, type IndexedQuote } from "../utils/highlight";
 import { CHECK_STATUS, QUOTE_VERIFIED, TONE_BADGE, TONE_BAR } from "../utils/semantics";
 
@@ -33,7 +33,7 @@ function groupSummaryText(items: OrderedCheck[]): string {
   const failCount = items.filter((check) => check.status === "fail").length;
   if (failCount > 0) return `${failCount} failed`;
   const warnCount = items.filter((check) => check.status === "warn").length;
-  if (warnCount > 0) return `${warnCount} ${warnCount === 1 ? "warning" : "warnings"}`;
+  if (warnCount > 0) return plural(warnCount, "warning");
   const unknownCount = items.filter((check) => check.status === "unknown").length;
   if (unknownCount > 0) return `${unknownCount} unknown`;
   return "All passed";
@@ -182,7 +182,7 @@ export function ReadingPanel({
               Do not accuse —{" "}
               {blocking.length === 1
                 ? `${CHECK_LABELS[blocking[0].code].toLowerCase()} failed`
-                : `${blocking.length} checks failed`}
+                : `${plural(blocking.length, "check")} failed`}
             </div>
             {blocking.map((item) => (
               <p key={item.code} className="mt-1 text-[12px] text-ink-body [text-wrap:pretty]">
@@ -195,7 +195,7 @@ export function ReadingPanel({
         {reading ? (
           <>
             {/* Sticky 3-column table header */}
-            <div className="sticky top-0 z-[2] grid grid-cols-[minmax(0,1fr)_98px_94px] h-[32px] items-center bg-paper border-y border-line text-[12px] text-ink-3">
+            <div className="sticky top-0 z-[2] grid grid-cols-[minmax(0,1fr)_118px_112px] h-[32px] items-center bg-paper border-y border-line text-[12px] text-ink-3">
               <span className="pl-3.5 flex items-center gap-2">
                 <ChevronDown size={12} className="text-ink-muted shrink-0" aria-hidden="true" />
                 Name
@@ -221,7 +221,7 @@ export function ReadingPanel({
                     type="button"
                     aria-expanded={!isClosed}
                     onClick={() => toggleGroup(group.key, false)}
-                    className="w-full text-left bg-transparent grid grid-cols-[minmax(0,1fr)_98px_94px] min-h-[34px] items-stretch border-b border-line cursor-pointer hover:bg-surface-subtle"
+                    className="w-full text-left bg-transparent grid grid-cols-[minmax(0,1fr)_118px_112px] min-h-[34px] items-stretch border-b border-line cursor-pointer hover:bg-surface-subtle"
                   >
                     <span className="pl-3.5 flex items-center gap-2 text-[12.5px] text-ink">
                       {isClosed ? (
@@ -232,7 +232,7 @@ export function ReadingPanel({
                       <span className="truncate">{group.label}</span>
                     </span>
                     <span className="border-l border-line px-2.5 flex items-center gap-1.5 min-w-0">
-                      <span className="flex gap-[2px] w-[18px] shrink-0" aria-hidden="true">
+                      <span className="flex gap-[2px] w-[22px] shrink-0" aria-hidden="true">
                         {items.map((item) => (
                           <span
                             key={item.code}
@@ -243,7 +243,7 @@ export function ReadingPanel({
                       <span className="text-[12px] text-ink whitespace-nowrap">{summary}</span>
                     </span>
                     <span className="border-l border-line px-2.5 flex items-center">
-                      <span className="w-10 h-[2px] rounded-[2px] bg-card-border" aria-hidden="true" />
+                      <span className="w-12 h-[2px] rounded-[2px] bg-card-border" aria-hidden="true" />
                     </span>
                   </button>
 
@@ -251,6 +251,7 @@ export function ReadingPanel({
                     ? visible.map((check) => {
                         const sem = CHECK_STATUS[check.status];
                         const isOpen = Boolean(openChecks[`${lead.lead_id}:${check.code}`]);
+                        const detailId = `check-detail-${lead.lead_id.replace(/[^A-Za-z0-9_-]/g, "_")}-${check.code}`;
                         const doc = check.source ? (docByFilename.get(check.source) ?? null) : null;
                         const letter = doc ? (letterByDocId.get(doc.document_id) ?? "?") : null;
                         const matchedQuote = doc
@@ -265,22 +266,19 @@ export function ReadingPanel({
                               aria-hidden="true"
                               className="absolute left-[19px] top-0 bottom-0 w-px bg-card-border"
                             />
+                            {/* Row click toggles; the Name cell is the keyboard-focusable control (no nested interactive roles). */}
                             <div
-                              role="button"
-                              tabIndex={0}
-                              aria-expanded={isOpen}
                               onClick={() => toggleCheck(check.code)}
-                              onKeyDown={(e) => {
-                                if (e.key === "Enter" || e.key === " ") {
-                                  e.preventDefault();
-                                  toggleCheck(check.code);
-                                }
-                              }}
-                              className="grid grid-cols-[minmax(0,1fr)_98px_94px] min-h-[34px] items-stretch cursor-pointer hover:bg-surface-subtle"
+                              className="grid grid-cols-[minmax(0,1fr)_118px_112px] min-h-[34px] items-stretch cursor-pointer hover:bg-surface-subtle"
                             >
-                              <span className="flex items-center py-[6px] pr-2.5 pl-[38px] text-[12.5px] leading-[1.35] text-ink">
+                              <button
+                                type="button"
+                                aria-expanded={isOpen}
+                                aria-controls={isOpen ? detailId : undefined}
+                                className="flex items-center min-w-0 py-[6px] pr-2.5 pl-[38px] border-0 bg-transparent text-left text-[12.5px] leading-[1.35] text-ink cursor-pointer"
+                              >
                                 {CHECK_LABELS[check.code]}
-                              </span>
+                              </button>
                               <span className="flex items-center justify-between gap-1 px-2.5 border-l border-line">
                                 <span
                                   className={`inline-flex items-center h-[20px] px-[7px] rounded-[5px] text-[11.5px] whitespace-nowrap ${TONE_BADGE[sem.tone]}`}
@@ -302,7 +300,7 @@ export function ReadingPanel({
                                       e.stopPropagation();
                                       onOpenDocument(doc.document_id);
                                     }}
-                                    className="min-w-0 p-0 border-0 bg-transparent text-left text-ink underline underline-offset-[3px] decoration-ink-faint cursor-pointer text-[11.5px] truncate"
+                                    className="min-w-0 p-0 border-0 bg-transparent text-left text-ink underline underline-offset-[3px] decoration-line-dashed cursor-pointer text-[11.5px] truncate"
                                   >
                                     Exhibit {letter}
                                   </button>
@@ -318,10 +316,8 @@ export function ReadingPanel({
                             </div>
 
                             {isOpen ? (
-                              <>
-                                <p className="m-0 pb-2 pl-[38px] pr-6 text-[12px] leading-[1.48] text-ink-2 [text-wrap:pretty]">
-                                  {check.detail}
-                                </p>
+                              <div id={detailId} className="pl-[38px] pr-[min(240px,32%)] pb-2.5">
+                                <p className="m-0 text-[12px] leading-[1.48] text-ink-2 [text-wrap:pretty]">{check.detail}</p>
                                 {matchedQuote && letter ? (
                                   <button
                                     type="button"
@@ -329,7 +325,7 @@ export function ReadingPanel({
                                       e.stopPropagation();
                                       onFocusQuote(matchedQuote);
                                     }}
-                                    className="shadow-[inset_2px_0_0_var(--color-rose-ink)] ml-[38px] mr-6 mb-2.5 py-1 pl-2.5 w-[calc(100%-62px)] bg-transparent hover:bg-surface-subtle flex items-baseline gap-2 text-left cursor-pointer"
+                                    className="shadow-[inset_2px_0_0_var(--color-rose-ink)] mt-2 py-1 pl-2.5 w-full border-0 bg-transparent hover:bg-surface-subtle flex items-baseline gap-2 text-left cursor-pointer"
                                   >
                                     <span className="flex-1 min-w-0 font-serif text-[13px] leading-[1.38] text-ink wrap-anywhere">
                                       “{matchedQuote.text}”
@@ -339,7 +335,7 @@ export function ReadingPanel({
                                     </span>
                                   </button>
                                 ) : null}
-                              </>
+                              </div>
                             ) : null}
                           </div>
                         );
@@ -356,7 +352,7 @@ export function ReadingPanel({
                   type="button"
                   aria-expanded={!quotesClosed}
                   onClick={() => toggleGroup("quotes", true)}
-                  className="w-full text-left bg-transparent grid grid-cols-[minmax(0,1fr)_98px_94px] min-h-[34px] items-stretch border-b border-line cursor-pointer hover:bg-surface-subtle"
+                  className="w-full text-left bg-transparent grid grid-cols-[minmax(0,1fr)_118px_112px] min-h-[34px] items-stretch border-b border-line cursor-pointer hover:bg-surface-subtle"
                 >
                   <span className="pl-3.5 flex items-center gap-2 text-[12.5px] text-ink">
                     {quotesClosed ? (
@@ -367,7 +363,7 @@ export function ReadingPanel({
                     <span>Quotes</span>
                   </span>
                   <span className="border-l border-line px-2.5 flex items-center gap-1.5 min-w-0">
-                    <span className="flex gap-[2px] w-[18px] shrink-0" aria-hidden="true">
+                    <span className="flex gap-[2px] w-[22px] shrink-0" aria-hidden="true">
                       {quotesAll.map((quote) => (
                         <span
                           key={quote.index}
@@ -376,11 +372,11 @@ export function ReadingPanel({
                       ))}
                     </span>
                     <span className="text-[12px] text-ink whitespace-nowrap">
-                      {notFoundQuoteCount > 0 ? `${notFoundQuoteCount} not found` : `${quotesAll.length} located`}
+                      {notFoundQuoteCount > 0 ? `${formatCount(notFoundQuoteCount)} not found` : `${formatCount(quotesAll.length)} located`}
                     </span>
                   </span>
                   <span className="border-l border-line px-2.5 flex items-center">
-                    <span className="w-10 h-[2px] rounded-[2px] bg-card-border" aria-hidden="true" />
+                    <span className="w-12 h-[2px] rounded-[2px] bg-card-border" aria-hidden="true" />
                   </span>
                 </button>
 
@@ -398,7 +394,7 @@ export function ReadingPanel({
                           type="button"
                           aria-pressed={isActive}
                           onClick={() => onFocusQuote(quote)}
-                          className={`w-full text-left grid grid-cols-[minmax(0,1fr)_98px_94px] items-stretch border-b border-line cursor-pointer hover:bg-surface-subtle relative ${
+                          className={`w-full text-left grid grid-cols-[minmax(0,1fr)_118px_112px] items-stretch border-b border-line cursor-pointer hover:bg-surface-subtle relative ${
                             isActive ? "bg-hover" : "bg-transparent"
                           }`}
                         >
@@ -430,7 +426,7 @@ export function ReadingPanel({
               </div>
             ) : null}
 
-            {/* Keep unused `checks` count referenced only via groups; guard against empty filtered result */}
+            {/* Honest empty result when the active status filter matches no check */}
             {checks.length > 0 && filter !== null && counts[filter] === 0 ? (
               <div className="px-6 py-6 text-[12px] text-ink-3">
                 No checks with status “{CHECK_STATUS[filter].label.toLowerCase()}”.
@@ -463,7 +459,7 @@ export function ReadingPanel({
             ) : readingUi.status === "loading" ? (
               <>
                 <span className="text-[14px] font-medium text-ink">
-                  Reading {docCount} {docCount === 1 ? "document" : "documents"}…
+                  Reading {plural(docCount, "document")}…
                 </span>
                 <span className="max-w-[340px] text-[12.5px] text-ink-3 [text-wrap:pretty]">
                   No PBC units are used for reading.

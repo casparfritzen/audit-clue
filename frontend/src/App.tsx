@@ -3,7 +3,7 @@
  * browser session, while Practice and Final use the existing server-backed actions.
  */
 import { FolderOpen, ListChecks, Lock, Table } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { SignIn } from "./components/auth/SignIn";
 import { CaseStage } from "./components/CaseStage";
 import { DraftComposer } from "./components/DraftComposer";
@@ -16,7 +16,7 @@ import { SignOffModal } from "./components/SignOffModal";
 import { SignOffTray } from "./components/SignOffTray";
 import { StandingClaimsDrawer } from "./components/StandingClaimsDrawer";
 import { ToastNotice, type ToastNoticeData } from "./components/ToastNotice";
-import { CHECK_ORDER, DEFAULT_DATASET, DATASET_COMPANIES, DATASETS, DRAFT_LIMITS, MOCK_ENABLED, HOSTED_WORKBENCH, SIDEBAR_BOUNDS } from "./config";
+import { CHECK_ORDER, CONNECTED_INTAKE, DEFAULT_DATASET, DATASET_COMPANIES, DATASETS, DRAFT_LIMITS, HOSTED_WORKBENCH, INTAKE_HASH, MOCK_ENABLED, SIDEBAR_BOUNDS } from "./config";
 import type { ImportedCase } from "./state/caseIntake";
 import { useSession } from "./state/useSession";
 import { useTheme, type Theme } from "./state/useTheme";
@@ -25,7 +25,13 @@ import { useWorkbench } from "./state/useWorkbench";
 import type { CheckCode, DatasetKey } from "./types/contract";
 import { evaluateDraft } from "./utils/draftRules";
 import { ledgerEngineLabel } from "./utils/engine";
+import { formatClock } from "./utils/format";
 import type { IndexedQuote } from "./utils/highlight";
+
+const IntakeWorkbench = lazy(() => import("./components/intake/IntakeWorkbench"));
+
+/** How long a toast that needs no action stays on screen (v8: 7 s). */
+const TOAST_MS = 7000;
 
 interface SignOffSession {
   dataset: DatasetKey;
@@ -48,26 +54,47 @@ const SKELETON_ROWS: ReadonlyArray<{ w: string; ml: number; w2: string }> = [
 export function App() {
   const { theme, toggleTheme } = useTheme();
   const session = useSession();
+  const [hash, setHash] = useState(() => window.location.hash);
+
+  useEffect(() => {
+    if (!CONNECTED_INTAKE) return;
+    const onHashChange = () => setHash(window.location.hash);
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, []);
+
+  if (session.state.status === "signed-in" && CONNECTED_INTAKE &&
+      (hash === INTAKE_HASH || hash.startsWith(`${INTAKE_HASH}/`))) {
+    return (
+      <Suspense fallback={<p role="status">Loading document intake…</p>}>
+        <IntakeWorkbench hash={hash} />
+      </Suspense>
+    );
+  }
 
   return session.state.status === "signed-in" ? (
-    <Workbench theme={theme} onToggleTheme={toggleTheme} onSignOut={session.signOut} />
+    <Workbench theme={theme} onToggleTheme={toggleTheme} onSignOut={session.signOut}
+      signOutLabel={session.state.account?.email ? `Sign out ${session.state.account.email}` : "Sign out"} />
   ) : (
     <SignIn state={session.state} onSignIn={session.signIn} onRetry={session.retry} theme={theme} onToggleTheme={toggleTheme} />
   );
 }
 
 /** Wires dataset actions, case intake, the evidence library, and audit review controls. */
-function Workbench({ theme, onToggleTheme, onSignOut }: {
+function Workbench({ theme, onToggleTheme, onSignOut, signOutLabel }: {
   theme: Theme;
   onToggleTheme: () => void;
   onSignOut: () => void;
+  signOutLabel: string;
 }) {
   const wb = useWorkbench();
   const tray = useTray();
 
   const [importedCases, setImportedCases] = useState<ImportedCase[]>([]);
   const [importedCaseId, setImportedCaseId] = useState<string | null>(null);
-  const [intakeOpen, setIntakeOpen] = useState(false);
+  const [intakeView, setIntakeView] = useState<"closed" | "open" | "minimized">("closed");
+  const [intakeReady, setIntakeReady] = useState(false);
+  const intakeOpen = intakeView === "open";
   const [evidenceOpen, setEvidenceOpen] = useState(false);
   const [evidenceCounts, setEvidenceCounts] = useState<Record<string, number | null>>({});
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
@@ -87,6 +114,8 @@ function Workbench({ theme, onToggleTheme, onSignOut }: {
   const [signOff, setSignOff] = useState<SignOffSession | null>(null);
   const [localNotice, setLocalNotice] = useState<ToastNoticeData | null>(null);
   const [offlineLatch, setOfflineLatch] = useState(false);
+  const [lastRetryAt, setLastRetryAt] = useState<string | null>(null);
+  const [lastLoadedAt, setLastLoadedAt] = useState<string | null>(null);
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const noticeTimerRef = useRef<number | null>(null);
@@ -122,6 +151,19 @@ function Workbench({ theme, onToggleTheme, onSignOut }: {
     else if (allLoaded) setOfflineLatch(false);
   }, [hardFailure, allLoaded]);
   const offline = hardFailure || offlineLatch;
+
+  // Time of the last load where every boot call succeeded; the stale strip quotes it.
+  const allReady = bootCalls.every((call) => call.state.status === "ready");
+  useEffect(() => setLastLoadedAt(null), [dataset]);
+  useEffect(() => {
+    if (allReady) setLastLoadedAt(new Date().toISOString());
+  }, [allReady, wb.health, wb.overview, wb.leads]);
+
+  /** Retries every boot call and records the time for the offline panel. */
+  const retryConnection = useCallback(() => {
+    setLastRetryAt(new Date().toISOString());
+    wb.refreshAll();
+  }, [wb]);
 
   const lead = wb.detail.data !== null && wb.detail.data.lead_id === wb.selectedLeadId ? wb.detail.data : null;
   const heldLeadIds = useMemo(() => {
@@ -172,7 +214,7 @@ function Workbench({ theme, onToggleTheme, onSignOut }: {
     noticeTimerRef.current = window.setTimeout(() => {
       setLocalNotice(null);
       noticeTimerRef.current = null;
-    }, 6500);
+    }, TOAST_MS);
   }, []);
 
   useEffect(() => {
@@ -180,6 +222,18 @@ function Workbench({ theme, onToggleTheme, onSignOut }: {
       if (noticeTimerRef.current !== null) window.clearTimeout(noticeTimerRef.current);
     };
   }, []);
+
+  /** Opens a new import or restores the import still running in this tab. */
+  const openIntake = useCallback(() => {
+    setEvidenceOpen(false);
+    setIntakeView("open");
+  }, []);
+
+  useEffect(() => {
+    if (intakeView === "minimized" && intakeReady) {
+      showLocalNotice({ title: "Extraction complete", detail: "Your evidence is ready to review.", actionLabel: "Return to import", onAction: openIntake });
+    }
+  }, [intakeView, intakeReady, openIntake, showLocalNotice]);
 
   // Reset per-lead ephemeral quote/entry jump state on lead or dataset change.
   const selectLead = useCallback(
@@ -218,7 +272,8 @@ function Workbench({ theme, onToggleTheme, onSignOut }: {
   function completeIntake(caseData: ImportedCase) {
     setImportedCases((previous) => [caseData, ...previous]);
     selectImportedCase(caseData.id);
-    setIntakeOpen(false);
+    setIntakeView("closed");
+    setIntakeReady(false);
   }
 
   const setLeadTab = useCallback(
@@ -324,21 +379,26 @@ function Workbench({ theme, onToggleTheme, onSignOut }: {
       }
       const target = event.target;
       if (target instanceof HTMLElement && target.closest("input, textarea, select, [contenteditable='true']")) return;
-      if (draftModalOpen || drawer) return;
+      if (draftModalOpen) return;
 
       if (event.key === "d" && !event.repeat) {
+        event.preventDefault();
         onToggleTheme();
         return;
       }
       if (event.key === "?" && !event.repeat) {
+        event.preventDefault();
         setShortcutsOpen(true);
         return;
       }
       if (event.key === "v" && !event.repeat) {
-        setEvidenceOpen((previous) => !previous);
+        // Stop the key from typing "v" into whichever field takes focus next.
+        event.preventDefault();
+        if (evidenceOpen) closeEvidence();
+        else openEvidence();
         return;
       }
-      if (evidenceOpen || importedCase) return;
+      if (drawer || evidenceOpen || importedCase) return;
 
       if (event.key === "/") {
         if (searchInputRef.current) {
@@ -394,10 +454,11 @@ function Workbench({ theme, onToggleTheme, onSignOut }: {
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [activeDocId, draftModalOpen, drawer, evidenceOpen, importedCase, intakeOpen, lead, onToggleTheme,
-    selectDoc, selectLead, setLeadTab, shortcutsOpen, signOff, wb.leads.data, wb.selectedLeadId]);
+  }, [activeDocId, closeEvidence, draftModalOpen, drawer, evidenceOpen, importedCase, intakeOpen, lead, onToggleTheme,
+    openEvidence, selectDoc, selectLead, setLeadTab, shortcutsOpen, signOff, wb.leads.data, wb.selectedLeadId]);
 
   // Combine server pull notice (takes priority when reconcile is needed) with transient local notices.
+  const refreshUsage = wb.refreshUsage;
   const activeToast: ToastNoticeData | null = useMemo(() => {
     if (wb.pullNotice) {
       const n = wb.pullNotice;
@@ -407,13 +468,23 @@ function Workbench({ theme, onToggleTheme, onSignOut }: {
           : "";
       return {
         title: n.title,
-        detail: `${n.entryNumber} · ${n.detail}${unavailableNote}`,
+        detail: n.detail ? `${n.entryNumber} · ${n.detail}${unavailableNote}` : "",
         actionLabel: n.needsReconcile ? "Refresh usage" : undefined,
-        onAction: n.needsReconcile ? wb.refreshOverview : undefined,
+        onAction: n.needsReconcile ? () => void refreshUsage() : undefined,
+        busy: n.reconciling === true,
       };
     }
     return localNotice;
-  }, [localNotice, wb.pullNotice, wb.refreshOverview]);
+  }, [localNotice, refreshUsage, wb.pullNotice]);
+
+  // A pull notice that needs no action closes on its own; delivery-unknown stays until reconciled.
+  const pullNotice = wb.pullNotice;
+  const dismissPullNotice = wb.dismissPullNotice;
+  useEffect(() => {
+    if (pullNotice === null || pullNotice.needsReconcile || pullNotice.reconciling) return;
+    const timer = window.setTimeout(dismissPullNotice, TOAST_MS);
+    return () => window.clearTimeout(timer);
+  }, [pullNotice, dismissPullNotice]);
 
   const dismissToast = useCallback(() => {
     if (wb.pullNotice) wb.dismissPullNotice();
@@ -467,17 +538,16 @@ function Workbench({ theme, onToggleTheme, onSignOut }: {
         onOpenTray={openTray}
         onOpenClaims={openClaims}
         onOpenEvidence={openEvidence}
-        onNewCase={() => {
-          setEvidenceOpen(false);
-          setIntakeOpen(true);
-        }}
+        onNewCase={openIntake}
+        resumeImport={intakeView === "minimized" ? (intakeReady ? "ready" : "running") : null}
         onSelectImportedCase={selectImportedCase}
         onToggleTheme={onToggleTheme}
         onSignOut={onSignOut}
+        signOutLabel={signOutLabel}
       />
 
       <div className="flex min-h-0 min-w-0 flex-col px-2.5 pb-2.5">
-        <header className="flex min-h-[58px] shrink-0 flex-wrap items-center gap-x-3 gap-y-1 px-2 py-1 max-[760px]:gap-x-1.5">
+        <header className="flex min-h-[58px] shrink-0 flex-wrap items-center gap-x-4 gap-y-1 py-1 pr-0.5 pl-3.5 max-[760px]:gap-x-1.5 max-[760px]:pl-2">
           <div className="flex min-w-0 flex-1 items-baseline gap-2 max-[760px]:basis-full">
             <h1 className="m-0 min-w-0 truncate text-[15.5px] font-medium text-ink">
               {importedCase?.client ?? lead?.title ?? (offline || wb.leads.data ? "Audit Clue Workbench" : "Loading scheme…")}
@@ -506,7 +576,7 @@ function Workbench({ theme, onToggleTheme, onSignOut }: {
               type="button"
               onClick={() => setLeadTab("checks")}
               disabled={!lead}
-              className={`flex h-[34px] cursor-pointer items-center gap-[6px] whitespace-nowrap rounded-[7px] border-none px-2.5 text-[12.5px] text-ink disabled:cursor-default disabled:opacity-40 ${
+              className={`flex h-[34px] cursor-pointer items-center gap-[6px] whitespace-nowrap rounded-[8px] border-none px-3 text-[12.5px] text-ink disabled:cursor-default disabled:opacity-40 ${
                 activeTab === "checks" ? "bg-tab-active" : "bg-transparent hover:bg-btn-secondary"
               }`}
             >
@@ -517,7 +587,7 @@ function Workbench({ theme, onToggleTheme, onSignOut }: {
               type="button"
               onClick={() => setLeadTab("entries")}
               disabled={!lead}
-              className={`flex h-[34px] cursor-pointer items-center gap-[6px] whitespace-nowrap rounded-[7px] border-none px-2.5 text-[12.5px] text-ink disabled:cursor-default disabled:opacity-40 ${
+              className={`flex h-[34px] cursor-pointer items-center gap-[6px] whitespace-nowrap rounded-[8px] border-none px-3 text-[12.5px] text-ink disabled:cursor-default disabled:opacity-40 ${
                 activeTab === "entries" ? "bg-tab-active" : "bg-transparent hover:bg-btn-secondary"
               }`}
             >
@@ -526,12 +596,12 @@ function Workbench({ theme, onToggleTheme, onSignOut }: {
             </button>
           </div>
 
-          <div className="flex shrink-0 items-center gap-1.5 min-[761px]:ml-2">
+          <div className="flex shrink-0 items-center gap-2 min-[761px]:ml-3">
             <button
               type="button"
               disabled={rereadDisabled}
               onClick={() => wb.runReading(Boolean(lead?.reading))}
-              className="h-[34px] cursor-pointer whitespace-nowrap rounded-[7px] border-none bg-btn-secondary px-2.5 text-[12.5px] text-ink hover:bg-btn-secondary-hover disabled:cursor-not-allowed disabled:opacity-40"
+              className="h-[34px] cursor-pointer whitespace-nowrap rounded-[8px] border-none bg-btn-secondary px-3 text-[12.5px] text-ink hover:bg-btn-secondary-hover disabled:cursor-not-allowed disabled:opacity-40"
             >
               {rereadLabel}
             </button>
@@ -540,7 +610,7 @@ function Workbench({ theme, onToggleTheme, onSignOut }: {
               disabled={draftDisabled}
               onClick={() => setDraftModalOpen(true)}
               title={draftDisabled && eligibility.unmet.length > 0 ? eligibility.unmet.join(" · ") : undefined}
-              className="h-[34px] cursor-pointer whitespace-nowrap rounded-[7px] border-none bg-ink px-3 text-[12.5px] font-medium text-on-ink hover:bg-ink-hover disabled:cursor-not-allowed disabled:opacity-30"
+              className="h-[34px] cursor-pointer whitespace-nowrap rounded-[8px] border-none bg-ink px-3.5 text-[12.5px] font-medium text-on-ink hover:bg-ink-hover disabled:cursor-not-allowed disabled:opacity-30"
             >
               {draftLabel}
             </button>
@@ -561,7 +631,7 @@ function Workbench({ theme, onToggleTheme, onSignOut }: {
               </button>
             </section>
           ) : offline ? (
-            <OfflinePanel dataset={dataset} calls={bootCalls} onRetry={wb.refreshAll} />
+            <OfflinePanel dataset={dataset} calls={bootCalls} lastTriedAt={lastRetryAt} onRetry={retryConnection} />
           ) : (
             <div className="flex min-h-0 flex-1 flex-col">
               {staleFailures.length > 0 ? (
@@ -572,12 +642,12 @@ function Workbench({ theme, onToggleTheme, onSignOut }: {
                   <span className="shrink-0 font-medium text-bad-strong">Connection failed.</span>
                   <span className="min-w-0 flex-1 text-ink-body">
                     {staleFailures.map((c) => `GET ${c.path}`).join(", ")} failed ({staleFailures[0].state.error}).
-                    Values on screen are from the last successful load and may be out of date.
+                    Values on screen are from the last successful load{lastLoadedAt ? ` at ${formatClock(lastLoadedAt)}` : ""} and may be out of date.
                   </span>
                   <button
                     type="button"
                     disabled={refreshing}
-                    onClick={wb.refreshAll}
+                    onClick={retryConnection}
                     className="shrink-0 cursor-pointer border-none bg-transparent p-0 text-[12px] text-ink underline underline-offset-[3px] disabled:opacity-50"
                   >
                     {refreshing ? "Retrying…" : "Retry connection"}
@@ -625,7 +695,7 @@ function Workbench({ theme, onToggleTheme, onSignOut }: {
                   </button>
                 </div>
               ) : wb.selectedLeadId !== null || wb.leads.data === null ? (
-                <div aria-busy="true" className="grid min-h-0 flex-1 grid-cols-[minmax(0,58fr)_minmax(0,42fr)]">
+                <div aria-busy="true" aria-label="Loading scheme" className="grid min-h-0 flex-1 grid-cols-[minmax(0,58fr)_minmax(0,42fr)]">
                   <div className="flex flex-col gap-4 border-r border-line px-4 py-5">
                     <span className="h-[30px] w-[140px] rounded-[8px] bg-line-faint" />
                     {SKELETON_ROWS.map((row, idx) => (
@@ -681,9 +751,9 @@ function Workbench({ theme, onToggleTheme, onSignOut }: {
           leftOffsetPx={sidebarWidth + 18}
           onRemove={(draftId) => tray.removeDraft(dataset, draftId)}
           onReview={() => {
-            if (accuseLocked) return;
+            if (drafts.length === 0 || (!HOSTED_WORKBENCH && accuseLocked)) return;
             setDrawer(null);
-            setSignOff({ dataset, batch: [...drafts] });
+            setSignOff({ dataset, batch: structuredClone(drafts) });
           }}
           onClose={() => setDrawer(null)}
         />
@@ -744,7 +814,12 @@ function Workbench({ theme, onToggleTheme, onSignOut }: {
       ) : null}
       {shortcutsOpen ? <KeyboardShortcuts onClose={() => setShortcutsOpen(false)} /> : null}
     </div>
-    {intakeOpen ? <NewCase onCancel={() => setIntakeOpen(false)} onComplete={completeIntake} /> : null}
+    {intakeView !== "closed" && (
+      <div hidden={!intakeOpen} inert={!intakeOpen}>
+        <NewCase visible={intakeOpen} onLeave={() => setIntakeView("minimized")} onExtractionReady={setIntakeReady}
+          onCancel={() => { setIntakeView("closed"); setIntakeReady(false); }} onComplete={completeIntake} />
+      </div>
+    )}
     </>
   );
 }

@@ -16,6 +16,15 @@ export const API_BASE: string =
 /** Enables the local Vite development fixtures. Production builds use the backend. */
 export const MOCK_ENABLED = import.meta.env.DEV && import.meta.env.VITE_MOCK === "1";
 
+/** Enables same-origin uploads in the private workbench build. */
+export const CONNECTED_INTAKE = !HOSTED_WORKBENCH && !MOCK_ENABLED && import.meta.env.VITE_CONNECTED_INTAKE === "1" && !envApiBase;
+export const INTAKE_HASH = "#intake";
+export const INTAKE_DOCUMENTS_PATH = "/api/intake/documents";
+export const PRACTICE_CASE_HASH = `${INTAKE_HASH}/practice`;
+export const PRACTICE_CASES_PATH = "/api/intake/practice-cases";
+export const PRACTICE_CASE_LIMITS = { auditor: 100, signoffNote: 500 } as const;
+export const PRACTICE_CASE_MODEL = "gemini-4-neon";
+
 export const DATASETS: readonly DatasetKey[] = ["practice", "final"];
 export const DEFAULT_DATASET: DatasetKey = HOSTED_WORKBENCH ? "final" : "practice";
 export const DATASET_LABELS: Record<DatasetKey, string> = { practice: "Practice", final: "Final" };
@@ -31,6 +40,7 @@ export const TIMEOUTS_MS = {
   read: HOSTED_WORKBENCH ? 30_000 : 15_000,
   pbcRequest: 90_000,
   reading: 120_000,
+  intake: 210_000,
   start2fa: 30_000,
   confirm: 90_000,
 } as const;

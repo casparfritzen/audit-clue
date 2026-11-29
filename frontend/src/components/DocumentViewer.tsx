@@ -1,15 +1,16 @@
 /**
- * Right-pane Exhibit Document Viewer (v7 floating-sheet design): lettered exhibit tabs (A, B, C...),
- * page pagination for raster PDFs, zoom controls, focus/split toggle, floating file-details popover,
- * and smooth scroll-to-quote anchoring across table, text/mail, and raster image views.
+ * Right-pane Exhibit panel (v8 handover section 4): lettered exhibit tabs (A, B, C...) with
+ * arrow-key navigation, page arrows for PDF/scan pages, zoom (widening resets it to 100%),
+ * a file-details popover, the quote-not-found banner, and scroll-to-centre quote anchoring
+ * across table, text/mail, and raster image views.
  */
-import { ChevronLeft, ChevronRight, Info, Maximize2, Minimize2, Minus, Plus } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ChevronLeft, ChevronRight, FileSearch, Info, Maximize2, Minimize2, Minus, Plus } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { getDocumentView } from "../api/client";
 import { DEFAULT_ZOOM, ZOOM_LEVELS } from "../config";
 import { useKeyedFetch } from "../state/useKeyedFetch";
 import type { DatasetKey, DocViewResponse, LeadDetail } from "../types/contract";
-import { docDisplayName, exhibitLetter, isMailThreadBlocks } from "../utils/docHelpers";
+import { docDisplayName, exhibitLetter, isMailThreadBlocks, isPdfDocument } from "../utils/docHelpers";
 import { indexQuotes, locatableQuotes, type IndexedQuote } from "../utils/highlight";
 import { ImageDocView } from "./docview/ImageDocView";
 import { TableDocView } from "./docview/TableDocView";
@@ -141,8 +142,17 @@ export function DocumentViewer({
   if (lead.documents.length === 0 || activeDoc === null) {
     return (
       <section className="flex h-full min-h-0 min-w-0 flex-col border-l border-line bg-paper" aria-label="Exhibits">
-        <div className="grid flex-1 place-items-center p-7">
-          <p className="m-0 text-[14px] text-ink-3">No exhibits held</p>
+        <div className="flex flex-1 flex-col items-center justify-center gap-1.5 p-8 text-center">
+          <span
+            aria-hidden="true"
+            className="grid h-[34px] w-[34px] place-items-center rounded-[9px] bg-selected text-ink-4"
+          >
+            <FileSearch size={15} />
+          </span>
+          <div className="mt-1 text-[14px] font-medium text-ink">No exhibits yet</div>
+          <p className="m-0 max-w-[280px] text-[12px] text-ink-3 text-balance">
+            Source documents appear here once an entry is pulled. Ledger names alone are not evidence.
+          </p>
         </div>
       </section>
     );
@@ -187,10 +197,34 @@ export function DocumentViewer({
   const showQuoteNotFound =
     activeQuoteHere !== null && activeQuoteHere.verified === "not_found";
 
+  const isPdf = isPdfDocument(activeDoc.content_type, activeDoc.filename);
+
+  /** Moves between exhibit tabs with the arrow, Home and End keys (WAI-ARIA tabs pattern). */
+  const handleTabKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    const count = lead.documents.length;
+    let next = -1;
+    if (event.key === "ArrowRight") next = (activeDocIndex + 1) % count;
+    else if (event.key === "ArrowLeft") next = (activeDocIndex - 1 + count) % count;
+    else if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = count - 1;
+    if (next < 0) return;
+    event.preventDefault();
+    const nextDoc = lead.documents[next];
+    if (!nextDoc) return;
+    onSelectDoc(nextDoc.document_id);
+    const buttons = event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+    buttons[next]?.focus();
+  };
+
   return (
     <section className="flex h-full min-h-0 min-w-0 flex-col border-l border-line bg-paper" aria-label="Exhibits">
       <div className="flex shrink-0 items-center gap-1 border-b border-line bg-paper pt-2.5 pr-3 pl-4">
-        <div role="tablist" aria-label="Held exhibits" className="flex min-w-0 flex-1 gap-3 overflow-hidden">
+        <div
+          role="tablist"
+          aria-label="Held exhibits"
+          onKeyDown={handleTabKeyDown}
+          className="flex min-w-0 flex-1 gap-3 overflow-hidden"
+        >
           {lead.documents.map((doc, index) => {
             const isActive = doc.document_id === activeDoc.document_id;
             const showName = isActive || focus;
@@ -200,11 +234,13 @@ export function DocumentViewer({
                 type="button"
                 role="tab"
                 aria-selected={isActive}
+                aria-label={`Exhibit ${exhibitLetter(index)}: ${docDisplayName(doc.filename)}`}
+                tabIndex={isActive ? 0 : -1}
                 title={doc.filename}
                 onClick={() => onSelectDoc(doc.document_id)}
-                className={`flex cursor-pointer items-baseline gap-1.5 border-none bg-transparent pt-[3px] pb-[8px] transition-colors hover:text-ink ${
+                className={`flex cursor-pointer items-baseline gap-1.5 rounded-[3px] border-none bg-transparent pt-[3px] pb-[8px] transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink ${
                   isActive
-                    ? "min-w-[36px] flex-[0_1_auto] text-ink shadow-[inset_0_-2px_0_var(--color-ink)]"
+                    ? "min-w-[48px] flex-[0_1_auto] text-ink shadow-[inset_0_-2px_0_var(--color-ink)]"
                     : "flex-none text-ink-3"
                 }`}
               >
@@ -224,7 +260,7 @@ export function DocumentViewer({
         </div>
 
         <div className="ml-2 flex shrink-0 items-center gap-[2px] pb-[5px]">
-          {isImageDoc && pageCount > 1 ? (
+          {isImageDoc ? (
             <>
               <button
                 type="button"
@@ -235,7 +271,10 @@ export function DocumentViewer({
               >
                 <ChevronLeft size={12.5} aria-hidden="true" />
               </button>
-              <span className="min-w-[34px] text-center font-mono text-[11px] text-ink-3 tabular-nums">
+              <span
+                aria-label={`Page ${pageIndex + 1} of ${pageCount}`}
+                className="min-w-[34px] text-center font-mono text-[11px] text-ink-3 tabular-nums"
+              >
                 {pageIndex + 1}/{pageCount}
               </span>
               <button
@@ -259,7 +298,11 @@ export function DocumentViewer({
           >
             <Minus size={12.5} aria-hidden="true" />
           </button>
-          <span className="min-w-[34px] text-center font-mono text-[11px] text-ink-3 tabular-nums">
+          <span
+            aria-live="polite"
+            aria-label={`Zoom ${Math.round(zoom * 100)} percent`}
+            className="min-w-[34px] text-center font-mono text-[11px] text-ink-3 tabular-nums"
+          >
             {Math.round(zoom * 100)}%
           </span>
           <button
@@ -292,7 +335,9 @@ export function DocumentViewer({
             className="mx-5 mt-3 rounded-[7px] bg-bad-banner px-3 py-2 text-[12px] shadow-[inset_3px_0_0_var(--color-bad-strong)] text-pretty"
           >
             <span className="font-medium text-bad-strong">Quote not found in this exhibit.</span>{" "}
-            <span className="text-ink-body">{activeQuoteHere.text}</span>
+            <span className="text-ink-body">
+              The server could not match “{activeQuoteHere.text}” in this document. Treat the quote as unsupported.
+            </span>
           </div>
         ) : null}
 
@@ -311,6 +356,7 @@ export function DocumentViewer({
                 onClick={() => setInfoOpen((open) => !open)}
                 aria-label="File details"
                 title="File details"
+                aria-haspopup="dialog"
                 aria-expanded={infoOpen}
                 className={`grid h-[24px] w-[24px] cursor-pointer place-items-center rounded-[6px] border text-ink-3 transition-colors hover:text-ink ${
                   infoOpen ? "border-ink-faint bg-selected" : "border-line-strong bg-paper hover:bg-hover"
@@ -323,7 +369,7 @@ export function DocumentViewer({
                 <div
                   role="dialog"
                   aria-label="File details"
-                  className="absolute top-[30px] right-0 z-30 grid w-[260px] grid-cols-[66px_minmax(0,1fr)] gap-x-2 gap-y-[6px] rounded-[8px] border border-line-strong bg-paper p-2.5 text-[11.5px] leading-[1.4] shadow-[0_10px_30px_rgba(20,20,19,0.12)]"
+                  className="absolute top-[30px] right-0 z-30 grid w-[260px] grid-cols-[66px_minmax(0,1fr)] gap-x-2 gap-y-[6px] rounded-[8px] border border-line-strong bg-paper p-2.5 text-[11.5px] leading-[1.4] shadow-[0_10px_30px_var(--color-shadow-pop)]"
                 >
                   <span className="text-ink-4">File</span>
                   <span className="font-mono text-ink wrap-anywhere">{activeDoc.filename}</span>
@@ -393,6 +439,7 @@ export function DocumentViewer({
             <ImageDocView
               view={docView.view}
               filename={activeDoc.filename}
+              isPdf={isPdf}
               pageIndex={pageIndex}
               zoom={zoom}
               readingModel={lead.reading?.model ?? null}

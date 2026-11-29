@@ -7,6 +7,8 @@ interface ImportMetaEnv {
   readonly VITE_MOCK?: string;
   /** Set to "1" for the Google-gated, Final Workbench build. */
   readonly VITE_WARROOM_WORKBENCH?: string;
+  /** Set to "1" when the private intake API is served on the same origin. */
+  readonly VITE_CONNECTED_INTAKE?: string;
 }
 
 interface ImportMeta {

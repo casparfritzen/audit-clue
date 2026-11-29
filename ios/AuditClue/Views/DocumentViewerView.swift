@@ -31,6 +31,7 @@ struct DocumentViewerView: View {
         .background(Theme.paper)
     }
 
+    /// Displays the selected held document or routes the operator to entries when the scheme has none.
     @ViewBuilder
     private func viewer(_ lead: LeadDetail) -> some View {
         if let docId = ui.documentId(for: lead, dataset: store.dataset),
@@ -38,12 +39,9 @@ struct DocumentViewerView: View {
             let doc = lead.documents[index]
             VStack(spacing: 0) {
                 tabs(lead, activeId: doc.documentId)
-                Divider()
+                fileControls(doc)
                 exhibit(lead, doc: doc, index: index)
             }
-            .navigationTitle("Exhibit \(DocHelpers.exhibitLetter(index))")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { toolbar(doc) }
             .task(id: "\(store.dataset.rawValue):\(doc.documentId):\(attempt)") { await load(doc) }
         } else {
             StateMessage(title: "No exhibits yet",
@@ -55,75 +53,71 @@ struct DocumentViewerView: View {
                 .buttonStyle(SecondaryButtonStyle())
                 .padding(.top, 6)
             }
-            .navigationTitle("Exhibits")
-            .navigationBarTitleDisplayMode(.inline)
         }
     }
 
+    /// Keeps exhibit letters in the same order as the scheme’s held documents.
     private func tabs(_ lead: LeadDetail, activeId: String) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 4) {
                 ForEach(Array(lead.documents.enumerated()), id: \.element.documentId) { index, doc in
                     let active = doc.documentId == activeId
                     Button {
-                        ui.docByKey[WorkbenchUIState.key(store.dataset, lead.leadId)] = doc.documentId
+                        ui.openDocument(doc.documentId, lead: lead, dataset: store.dataset)
                     } label: {
                         HStack(spacing: 6) {
-                            Text(DocHelpers.exhibitLetter(index))
-                                .font(.system(size: 12, weight: .bold))
-                                .foregroundStyle(active ? Theme.roseInk : Theme.ink3)
-                                .frame(width: 22, height: 22)
-                                .background(active ? Theme.roseRow : .clear, in: RoundedRectangle(cornerRadius: 4))
-                            Text(DocHelpers.displayName(doc.filename))
-                                .font(.system(size: 14, weight: active ? .semibold : .regular))
-                                .foregroundStyle(active ? Theme.ink : Theme.ink3)
+                            Text(DocHelpers.exhibitLetter(index)).font(Theme.mono(14, weight: .semibold))
+                            if active { Text(DocHelpers.displayName(doc.filename)).font(Theme.ui(14, weight: .medium)) }
                         }
-                        .padding(.horizontal, 8)
-                        .frame(minHeight: 44)
-                        .overlay(alignment: .bottom) {
-                            Rectangle().fill(active ? Theme.ink : .clear).frame(height: 2)
-                        }
+                        .foregroundStyle(active ? Theme.roseInk : Theme.ink2)
+                        .padding(.horizontal, 10).frame(minWidth: 44, minHeight: 44)
+                        .background(active ? Theme.roseRow : Theme.paper, in: RoundedRectangle(cornerRadius: 10))
+                        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(active ? .clear : Theme.cardBorder))
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Exhibit \(DocHelpers.exhibitLetter(index)), \(doc.filename)")
                     .accessibilityAddTraits(active ? .isSelected : [])
                 }
             }
-            .padding(.horizontal, 12)
+            .padding(.horizontal, 12).padding(.top, 12)
         }
     }
 
-    @ToolbarContentBuilder
-    private func toolbar(_ doc: DocMeta) -> some ToolbarContent {
-        ToolbarItemGroup(placement: .primaryAction) {
+    /// Offers page navigation, zoom and file metadata alongside the original filename.
+    private func fileControls(_ doc: DocMeta) -> some View {
+        HStack(spacing: 5) {
+            Text(doc.filename).font(Theme.mono(12)).foregroundStyle(Theme.mute).lineLimit(2).textSelection(.enabled)
+            Spacer(minLength: 0)
             if case .image(let view) = state.value?.view, view.pages.count > 1 {
                 let page = currentPage(doc, count: view.pages.count)
-                Button { pageByDoc[doc.documentId] = max(0, page - 1) } label: { Image(systemName: "chevron.left") }
+                Button { pageByDoc[doc.documentId] = max(0, page - 1) } label: { Image(systemName: "chevron.left").frame(width: 44, height: 44) }
                     .disabled(page <= 0)
                     .accessibilityLabel("Previous page")
                 Text("\(page + 1)/\(view.pages.count)").font(Theme.mono(13))
-                Button { pageByDoc[doc.documentId] = min(view.pages.count - 1, page + 1) } label: { Image(systemName: "chevron.right") }
+                Button { pageByDoc[doc.documentId] = min(view.pages.count - 1, page + 1) } label: { Image(systemName: "chevron.right").frame(width: 44, height: 44) }
                     .disabled(page >= view.pages.count - 1)
                     .accessibilityLabel("Next page")
             }
             Menu {
+                Button("File details") { infoOpen = true }
+                Divider()
                 ForEach(Config.zoomLevels, id: \.self) { level in
                     Button("\(Int(level * 100))%") { zoom = level }
                 }
             } label: {
-                Text("\(Int(zoom * 100))%").font(Theme.mono(13))
+                Image(systemName: "ellipsis.circle").frame(width: 44, height: 44)
             }
-            .accessibilityLabel("Zoom \(Int(zoom * 100)) percent")
-            Button { infoOpen.toggle() } label: { Image(systemName: "info.circle") }
-                .accessibilityLabel("File details")
+            .accessibilityLabel("Exhibit options, zoom \(Int(zoom * 100)) percent")
                 .popover(isPresented: $infoOpen) { fileDetails(doc).presentationCompactAdaptation(.popover) }
-        }
+        }.padding(.horizontal, 12)
     }
 
+    /// Clamps a remembered page selection to the current raster page count.
     private func currentPage(_ doc: DocMeta, count: Int) -> Int {
         max(0, min(count - 1, pageByDoc[doc.documentId] ?? 0))
     }
 
+    /// Shows the exhibit’s source entry and identifiers for tracing the document.
     private func fileDetails(_ doc: DocMeta) -> some View {
         let diagnostic = store.lead?.entries.first(where: \.diagnostic)
         let source = diagnostic?.entryNumber == doc.entryNumber ? "PBC request · diagnostic entry" : "PBC request · related entry"
@@ -141,11 +135,12 @@ struct DocumentViewerView: View {
 
     private func detailRow(_ label: String, _ value: String) -> some View {
         GridRow {
-            Text(label).font(.system(size: 13)).foregroundStyle(Theme.ink3)
+            Text(label).font(Theme.ui(13)).foregroundStyle(Theme.ink3)
             Text(value).font(Theme.mono(13)).foregroundStyle(Theme.ink).textSelection(.enabled)
         }
     }
 
+    /// Limits visible quote highlights and jump targets to the selected document.
     private func exhibit(_ lead: LeadDetail, doc: DocMeta, index: Int) -> some View {
         let quotes = Highlight.locatable(Highlight.indexQuotes(lead.reading), documentId: doc.documentId)
         let active = ui.activeQuote.flatMap { $0.quote.documentId == doc.documentId ? $0 : nil }
@@ -155,26 +150,17 @@ struct DocumentViewerView: View {
                     if let active, active.quote.verified == .notFound {
                         Banner(tone: .bad, title: "Quote not found in this exhibit.", detail: active.quote.text)
                     }
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(DocHelpers.exhibitLetter(index))
-                            .font(.system(size: 13, weight: .bold)).foregroundStyle(Theme.roseInk)
-                            .frame(width: 24, height: 24)
-                            .background(Theme.roseRow, in: RoundedRectangle(cornerRadius: 5))
-                        Text(DocHelpers.exhibitTitle(state.value, filename: doc.filename))
-                            .font(.system(size: 19, weight: .semibold)).foregroundStyle(Theme.ink)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    Text("\(doc.filename) · \(doc.entryNumber)").font(Theme.mono(12)).foregroundStyle(Theme.ink3)
                     body(for: lead, doc: doc, quotes: quotes, active: active)
                 }
                 .padding(16)
                 .padding(.bottom, 60)
             }
-            .onChange(of: ui.quoteJumpSeq) { scrollToActive(proxy) }
+            .onChange(of: ui.quoteJumpSeq, initial: true) { scrollToActive(proxy) }
             .onChange(of: state.isSettled) { scrollToActive(proxy) }
         }
     }
 
+    /// Scrolls to the current quote after the exhibit has finished loading.
     private func scrollToActive(_ proxy: ScrollViewProxy) {
         guard let active = ui.activeQuote, state.isSettled else { return }
         Task {
@@ -183,6 +169,7 @@ struct DocumentViewerView: View {
         }
     }
 
+    /// Selects the native renderer from the document response and exposes retry on a failed load.
     @ViewBuilder
     private func body(for lead: LeadDetail, doc: DocMeta, quotes: [IndexedQuote], active: IndexedQuote?) -> some View {
         if let message = state.errorMessage, state.value == nil {
@@ -207,7 +194,7 @@ struct DocumentViewerView: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
-                    Text("Loading \(doc.filename)…").font(.system(size: 13)).foregroundStyle(Theme.ink3)
+                    Text("Loading \(doc.filename)…").font(Theme.ui(13)).foregroundStyle(Theme.ink3)
                 }
                 ForEach(0..<6, id: \.self) { row in
                     RoundedRectangle(cornerRadius: 4).fill(Theme.line)
@@ -217,18 +204,23 @@ struct DocumentViewerView: View {
         }
     }
 
+    /// Reuses the cached exhibit or stores a fresh response while its dataset and backend still match.
     private func load(_ doc: DocMeta) async {
-        let key = "\(store.dataset.rawValue):\(doc.documentId)"
+        let origin = store.backendURL
+        let dataset = store.dataset
+        let key = "\(dataset.rawValue):\(doc.documentId)"
         if let cached = store.documentCache[key] {
             state = .loaded(cached)
             return
         }
         state = .loading(previous: nil)
         do {
-            let response = try await store.client.documentView(store.dataset, documentId: doc.documentId)
+            let response = try await store.client.documentView(dataset, documentId: doc.documentId)
+            guard !Task.isCancelled, store.dataset == dataset, store.backendURL == origin else { return }
             store.documentCache[key] = response
             state = .loaded(response)
         } catch {
+            guard !Task.isCancelled else { return }
             state = .failure(error, previous: nil)
         }
     }

@@ -8,14 +8,23 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 class RequestBodyLimit:
     """Accept write requests up to a fixed byte limit, including streamed bodies."""
 
-    def __init__(self, app: ASGIApp, max_bytes: int) -> None:
-        """Install a limit for write requests."""
+    def __init__(
+        self,
+        app: ASGIApp,
+        max_bytes: int,
+        streamed_post_paths: frozenset[str] = frozenset(),
+    ) -> None:
+        """Install a write limit, with exact POST paths that bound their own streams."""
         self.app = app
         self.max_bytes = max_bytes
+        self.streamed_post_paths = streamed_post_paths
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         """Reject invalid lengths and bound memory before routing a request."""
         if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        if scope["method"] == "POST" and scope["path"] in self.streamed_post_paths:
             await self.app(scope, receive, send)
             return
 

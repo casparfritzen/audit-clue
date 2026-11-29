@@ -12,7 +12,7 @@ struct StatusBadge: View {
     var body: some View {
         Label(semantic.label, systemImage: semantic.symbol)
             .labelStyle(.titleAndIcon)
-            .font(.system(size: 12, weight: .medium))
+            .font(Theme.ui(12, weight: .medium))
             .foregroundStyle(Theme.color(semantic.tone))
             .padding(.horizontal, 7)
             .padding(.vertical, 3)
@@ -32,10 +32,10 @@ struct StateMessage<Actions: View>: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 if busy { ProgressView().controlSize(.small) }
-                Text(title).font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.ink)
+                Text(title).font(Theme.ui(17, weight: .semibold)).foregroundStyle(Theme.ink)
             }
             if let detail {
-                Text(detail).font(.system(size: 14)).foregroundStyle(Theme.ink3)
+                Text(detail).font(Theme.ui(14)).foregroundStyle(Theme.ink3)
                     .fixedSize(horizontal: false, vertical: true)
             }
             actions()
@@ -63,14 +63,14 @@ struct Banner: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.color(tone))
+            Text(title).font(Theme.ui(14, weight: .semibold)).foregroundStyle(Theme.color(tone))
             if let detail {
-                Text(detail).font(.system(size: 13)).foregroundStyle(Theme.inkBody)
+                Text(detail).font(Theme.ui(13)).foregroundStyle(Theme.inkBody)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let actionLabel, let action {
                 Button(actionLabel, action: action)
-                    .font(.system(size: 13, weight: .medium))
+                    .font(Theme.ui(13, weight: .medium))
                     .foregroundStyle(Theme.ink)
                     .underline()
                     .padding(.top, 2)
@@ -88,14 +88,15 @@ struct Banner: View {
 struct PrimaryButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
 
+    /// Adapts the filled action to the current appearance, pressed state and availability.
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 15, weight: .semibold))
-            .foregroundStyle(.white)
+            .font(Theme.ui(15, weight: .semibold))
+            .foregroundStyle(isEnabled ? Theme.onInk : Theme.mute)
             .padding(.horizontal, 16)
-            .frame(minHeight: 44)
-            .background(Theme.ink.opacity(isEnabled ? (configuration.isPressed ? 0.8 : 1) : 0.3),
-                        in: RoundedRectangle(cornerRadius: 9))
+            .frame(minHeight: 50)
+            .background((isEnabled ? Theme.ink : Theme.buttonSecondary).opacity(configuration.isPressed ? 0.8 : 1),
+                        in: RoundedRectangle(cornerRadius: 14))
     }
 }
 
@@ -103,14 +104,15 @@ struct PrimaryButtonStyle: ButtonStyle {
 struct SecondaryButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
 
+    /// Keeps secondary actions legible in both appearances and marks unavailable actions.
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 15, weight: .medium))
+            .font(Theme.ui(15, weight: .medium))
             .foregroundStyle(Theme.ink.opacity(isEnabled ? 1 : 0.4))
             .padding(.horizontal, 14)
             .frame(minHeight: 44)
             .background(Theme.buttonSecondary.opacity(configuration.isPressed ? 0.7 : 1),
-                        in: RoundedRectangle(cornerRadius: 9))
+                        in: RoundedRectangle(cornerRadius: 14))
     }
 }
 
@@ -120,7 +122,7 @@ struct SectionCaption: View {
 
     var body: some View {
         Text(text.uppercased())
-            .font(.system(size: 12, weight: .semibold))
+            .font(Theme.ui(12, weight: .semibold))
             .tracking(0.4)
             .foregroundStyle(Theme.ink3)
     }
@@ -132,7 +134,7 @@ struct Card<Content: View>: View {
 
     var body: some View {
         content()
-            .background(Theme.paper, in: RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.cardBorder))
+            .background(Theme.paper, in: RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.cardBorder))
     }
 }

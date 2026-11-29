@@ -18,7 +18,7 @@ struct OfflinePanel: View {
                 .font(.system(size: compact ? 17 : 22, weight: .semibold))
                 .foregroundStyle(Theme.ink)
             Text("Audit Clue could not reach the API for \(store.dataset.label), so nothing is shown. No values are guessed or cached in their place.")
-                .font(.system(size: 14)).foregroundStyle(Theme.inkBody)
+                .font(Theme.ui(14)).foregroundStyle(Theme.inkBody)
                 .fixedSize(horizontal: false, vertical: true)
             Text(store.backendURL)
                 .font(Theme.mono(13)).foregroundStyle(Theme.ink2)
@@ -31,7 +31,7 @@ struct OfflinePanel: View {
                             .lineLimit(2)
                         Spacer(minLength: 6)
                         Text(statusLabel(call))
-                            .font(.system(size: 12, weight: .medium))
+                            .font(Theme.ui(12, weight: .medium))
                             .foregroundStyle(statusColor(call))
                             .multilineTextAlignment(.trailing)
                     }
@@ -48,7 +48,7 @@ struct OfflinePanel: View {
                     .buttonStyle(SecondaryButtonStyle())
             }
             Text("Health is polled every \(Config.healthPollSeconds) seconds.")
-                .font(.system(size: 12)).foregroundStyle(Theme.ink3)
+                .font(Theme.ui(12)).foregroundStyle(Theme.ink3)
         }
         .padding(compact ? 4 : 28)
         .frame(maxWidth: 560, alignment: .leading)

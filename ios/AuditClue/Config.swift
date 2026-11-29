@@ -103,7 +103,7 @@ nonisolated enum Config {
     static let entrySearchMinDigits = 3
 
     /// Seconds a local toast stays on screen.
-    static let toastSeconds: UInt64 = 6
+    static let toastSeconds = 3.6
 
     /// Exhibit letters assigned in order to held documents.
     static let exhibitLetters = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZ")

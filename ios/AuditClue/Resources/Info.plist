@@ -36,6 +36,16 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>NSCameraUsageDescription</key>
+	<string>Scan paper evidence and save its pages to your audit case.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Unlock your Audit Clue workbench when you return.</string>
+	<key>UIAppFonts</key>
+	<array>
+		<string>Geist.ttf</string>
+		<string>GeistMono.ttf</string>
+		<string>Newsreader.ttf</string>
+	</array>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

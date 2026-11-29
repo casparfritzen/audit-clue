@@ -1,4 +1,9 @@
-/** Browser-local evidence intake: bounded reads, filename-based roles and source previews. */
+/** Imports case evidence with bounded local parsing and an explicit connected document option. */
+import { ApiError, TransportError } from "../api/client";
+import { uploadIntakeDocument, type IntakeDocument, type IntakeDocumentType } from "../api/intake";
+import { CONNECTED_INTAKE } from "../config";
+
+export { supportsConnectedIntake } from "../api/intake";
 export const EVIDENCE_ROLES = {
   ledger: { label: "General ledger", group: "ledger" },
   staff: { label: "Staff directory", group: "records" },
@@ -23,10 +28,13 @@ export type EvidenceSource =
   | { kind: "text"; text: string }
   | { kind: "file" };
 
+export type EvidenceStage = "read" | "extract" | "index";
+
 export interface PendingEvidence {
   id: string;
   file: File;
   role: EvidenceRole | null;
+  intakeType?: IntakeDocumentType;
 }
 
 export interface ImportedEvidence {
@@ -39,6 +47,11 @@ export interface ImportedEvidence {
   sha256: string | null;
   source: EvidenceSource | null;
   parser: string | null;
+  intakeType?: IntakeDocumentType;
+  intakeDocument?: IntakeDocument;
+  searchText?: string;
+  /** Distinct values per source column index, counted only for entry-number candidate columns. */
+  distinctValues?: Record<number, number>;
 }
 
 export interface ImportedCase {
@@ -65,7 +78,25 @@ const ROLE_PATTERNS: ReadonlyArray<readonly [EvidenceRole, RegExp]> = [
   ["trial", /\b(?:trial balance|tb)\b/],
 ];
 
-export const EVIDENCE_ACCEPT = ".csv,.xlsx,.gz,.pdf,.jpg,.jpeg,.png,.eml,.html,.htm,.txt";
+/** Ledger fields the operator confirms before opening a case, with header aliases for suggestions. */
+export const LEDGER_FIELDS = [
+  { target: "Entry number", aliases: ["entry no", "entry id", "doc ref", "transaction id", "journal id"] },
+  { target: "Posting date", aliases: ["posted on", "posting dt", "post date", "entry date"] },
+] as const;
+
+/** Normalizes a source column header for matching without changing its display. */
+export function normalizedColumn(column: string): string {
+  return column.trim().toLowerCase().replace(/[._-]+/g, " ").replace(/\s+/g, " ");
+}
+
+/** Lists the column indexes whose distinct values count ledger entries, by header name. */
+function entryColumns(headers: readonly string[]): number[] {
+  const { target, aliases } = LEDGER_FIELDS[0];
+  const names = new Set<string>([normalizedColumn(target), ...aliases]);
+  return headers.flatMap((header, index) => names.has(normalizedColumn(header)) ? [index] : []);
+}
+
+export const EVIDENCE_ACCEPT = ".csv,.xlsx,.gz,.pdf,.jpg,.jpeg,.png,.eml,.html,.htm,.txt" + (CONNECTED_INTAKE ? ",.json" : "");
 export const MAX_EVIDENCE_FILE_BYTES = 64 * 1024 * 1024;
 export const MAX_CASE_FILES = 100;
 export const MAX_CASE_BYTES = 256 * 1024 * 1024;
@@ -75,8 +106,21 @@ const PREVIEW_ROWS = 16;
 const PREVIEW_CELL_LENGTH = 768;
 const MAX_COLUMNS = 256;
 const MAX_CELL_LENGTH = 128 * 1024;
+const MAX_DISTINCT_VALUES = 2_000_000;
 
-type Extracted = Pick<ImportedEvidence, "status" | "fields" | "detail" | "source" | "parser">;
+type Extracted = Pick<ImportedEvidence, "status" | "fields" | "detail" | "source" | "parser" | "distinctValues">;
+
+/** Names table rows as ledger "lines" or record "rows" in the extraction result. */
+function rowNoun(count: number, ledger: boolean): string {
+  return ledger ? (count === 1 ? "line" : "lines") : (count === 1 ? "row" : "rows");
+}
+
+/** Converts bounded distinct-value sets to counts, dropping any set that hit the cap. */
+function distinctCounts(sets: ReadonlyMap<number, Set<string>>): Record<number, number> | undefined {
+  const counts: Record<number, number> = {};
+  for (const [index, values] of sets) if (values.size < MAX_DISTINCT_VALUES) counts[index] = values.size;
+  return Object.keys(counts).length ? counts : undefined;
+}
 
 /** Reads a case-insensitive file extension from a display name. */
 export function evidenceExtension(name: string): string {
@@ -86,7 +130,7 @@ export function evidenceExtension(name: string): string {
 /** Classifies filenames conservatively so unknown tables require human confirmation. */
 export function classifyEvidence(file: File): EvidenceRole | null {
   const ext = evidenceExtension(file.name);
-  if (/^(pdf|jpg|jpeg|png|eml|html|htm|txt)$/.test(ext)) return "document";
+  if (/^(pdf|jpg|jpeg|png|eml|html|htm|txt|json)$/.test(ext)) return "document";
   if (!/^(csv|xlsx|gz)$/.test(ext)) return null;
   const words = file.name.toLowerCase().replace(/[^a-z\d]+/g, " ");
   return ROLE_PATTERNS.find(([, pattern]) => pattern.test(words))?.[0] ?? null;
@@ -108,7 +152,7 @@ export function evidenceSize(bytes: number): string {
 }
 
 /** Returns a bounded-fidelity CSV table and counts without retaining every source line. */
-async function parseCsv(stream: ReadableStream<Uint8Array>, parser: string): Promise<Extracted> {
+async function parseCsv(stream: ReadableStream<Uint8Array>, parser: string, ledger = false): Promise<Extracted> {
   const reader = stream.getReader();
   const decoder = new TextDecoder("utf-8", { fatal: true });
   const preview: string[][] = [];
@@ -119,6 +163,7 @@ async function parseCsv(stream: ReadableStream<Uint8Array>, parser: string): Pro
   let bytes = 0;
   let state: "plain" | "quoted" | "closed" = "plain";
   let sawCr = false;
+  const distinct = new Map<number, Set<string>>();
 
   /** Finishes one column, with hard bounds on both memory and preview text. */
   function finishCell() {
@@ -137,9 +182,13 @@ async function parseCsv(stream: ReadableStream<Uint8Array>, parser: string): Pro
     }
     if (!headers) {
       headers = row.map((column) => column.trim().slice(0, PREVIEW_CELL_LENGTH));
+      if (ledger) for (const index of entryColumns(headers)) distinct.set(index, new Set());
     } else {
       if (row.length !== headers.length) throw new Error("A table row has a different number of columns from the header");
       lines += 1;
+      for (const [index, values] of distinct) {
+        if (values.size < MAX_DISTINCT_VALUES) values.add(row[index].trim());
+      }
       if (preview.length < PREVIEW_ROWS) preview.push(row.map((value) => value.slice(0, PREVIEW_CELL_LENGTH)));
     }
     row = [];
@@ -200,10 +249,11 @@ async function parseCsv(stream: ReadableStream<Uint8Array>, parser: string): Pro
   const number = new Intl.NumberFormat();
   return {
     status: "extracted",
-    detail: `${number.format(lines)} ${lines === 1 ? "row" : "rows"} · ${columns.length} ${columns.length === 1 ? "column" : "columns"}`,
+    detail: `${number.format(lines)} ${rowNoun(lines, ledger)} · ${columns.length} ${columns.length === 1 ? "column" : "columns"}`,
     fields: [{ label: "Rows", value: String(lines) }, { label: "Columns", value: String(columns.length) }],
     source: { kind: "table", headers: columns, rows: preview },
     parser,
+    distinctValues: distinctCounts(distinct),
   };
 }
 
@@ -241,23 +291,77 @@ async function evidenceDigest(file: File): Promise<string | null> {
   return Array.from(new Uint8Array(digest), (value) => value.toString(16).padStart(2, "0")).join("");
 }
 
-/** Extracts only what browser-local parsers can substantiate and retains original source. */
-export async function extractEvidence({ id, file, role }: PendingEvidence & { role: EvidenceRole }): Promise<ImportedEvidence> {
+/** Normalizes matching text consistently for the index and the operator's query. */
+export function normalizeEvidenceSearch(value: string): string {
+  return value.normalize("NFC").toLowerCase().replace(/\s+/g, " ").trim();
+}
+
+/** Identifies a document whose fields came from a model response. */
+export function wasReadByModel(evidence: ImportedEvidence): boolean {
+  return Boolean(evidence.intakeDocument && evidence.intakeDocument.model_version !== "deterministic");
+}
+
+/** Indexes extracted fields and source quotes for the current case's Evidence search. */
+function indexEvidence(evidence: ImportedEvidence): string {
+  const document = evidence.intakeDocument;
+  const citations = document
+    ? [...document.fields, ...document.transactions.flatMap((row) => row.fields)]
+        .flatMap(({ citation, value }) => citation ? [citation.text, String(value ?? "")] : [])
+    : [];
+  return [
+    ...evidence.fields.map(({ label, value }) => `${label} ${value}`),
+    ...citations,
+  ].map(normalizeEvidenceSearch).filter(Boolean).join("\n");
+}
+
+/** Reads, extracts and indexes one file through its selected parser. */
+export async function extractEvidence(
+  file: PendingEvidence & { role: EvidenceRole },
+  onStage?: (stage: EvidenceStage) => void,
+): Promise<ImportedEvidence> {
+  onStage?.("read");
+  const evidence = await readAndExtract(file, () => onStage?.("extract"));
+  if (evidence.status !== "extracted") return evidence;
+  onStage?.("index");
+  return { ...evidence, searchText: indexEvidence(evidence) };
+}
+
+/** Reads local evidence or sends an explicitly selected document to the connected service. */
+async function readAndExtract(
+  { id, file, role, intakeType }: PendingEvidence & { role: EvidenceRole },
+  onExtract: () => void,
+): Promise<ImportedEvidence> {
   const invalid = validateEvidence(file);
   let sha256: string | null = null;
   try {
     if (invalid) throw new Error(invalid);
     sha256 = await evidenceDigest(file).catch(() => null);
+    onExtract();
 
     const ext = evidenceExtension(file.name);
-    const base = { id, file, role, sha256 };
-    if (ext === "csv") return { ...base, ...await parseCsv(file.stream(), "CSV parser") };
+    const base = { id, file, role, sha256, intakeType };
+    if (role === "document" && intakeType) {
+      const intakeDocument = await uploadIntakeDocument(intakeType, file);
+      const fields = intakeDocument.fields.flatMap(({ key, value }) =>
+        value === null ? [] : [{ label: key.replace(/_/g, " "), value: String(value) }]);
+      return {
+        ...base,
+        intakeDocument,
+        status: "extracted",
+        fields,
+        detail: `${fields.length} ${fields.length === 1 ? "field" : "fields"} from ${intakeDocument.model_version}`,
+        parser: intakeDocument.model_version,
+        source: { kind: "file" },
+      };
+    }
+    const ledger = role === "ledger";
+    if (ext === "csv") return { ...base, ...await parseCsv(file.stream(), "CSV parser", ledger) };
     if (ext === "gz") {
       if (typeof DecompressionStream !== "function") throw new Error("This browser cannot decompress GZ files");
       const stream = file.stream().pipeThrough(new DecompressionStream("gzip"));
-      return { ...base, ...await parseCsv(stream, "Gzip and CSV parser") };
+      return { ...base, ...await parseCsv(stream, "Gzip and CSV parser", ledger) };
     }
-    if (/^(eml|html|htm|txt)$/.test(ext)) return { ...base, ...await readText(file, ext) };
+    if (/^(eml|html|htm|txt|json)$/.test(ext)) return { ...base, ...await readText(file, ext) };
     if (ext === "xlsx") {
       const { readWorkbook } = await import("../utils/readWorkbook");
       const rows = await readWorkbook(file);
@@ -269,15 +373,17 @@ export async function extractEvidence({ id, file, role }: PendingEvidence & { ro
       };
       const headers = firstRow.map((cell) => toText(cell).trim());
       if (!headers.some(Boolean)) throw new Error("No header row found in the first worksheet");
+      const distinct = new Map<number, Set<string>>(
+        (ledger ? entryColumns(headers) : []).map((index) => [index, new Set(data.map((row) => toText(row[index]).trim()))]));
       return {
         ...base, status: "extracted",
-        detail: `First sheet · ${data.length.toLocaleString()} ${data.length === 1 ? "row" : "rows"} · ${headers.length} ${headers.length === 1 ? "column" : "columns"}`,
+        distinctValues: distinctCounts(distinct),
+        detail: `First sheet · ${data.length.toLocaleString()} ${rowNoun(data.length, ledger)} · ${headers.length} ${headers.length === 1 ? "column" : "columns"}`,
         fields: [{ label: "Rows", value: String(data.length) }, { label: "Columns", value: String(headers.length) }],
         source: { kind: "table", headers, rows: data.slice(0, PREVIEW_ROWS).map((row) => row.map(toText)) },
         parser: "XLSX first worksheet",
       };
     }
-
 
     return {
       ...base,
@@ -288,13 +394,17 @@ export async function extractEvidence({ id, file, role }: PendingEvidence & { ro
       source: { kind: "file" },
     };
   } catch (error) {
+    const uploadUnknown = intakeType !== undefined &&
+      (error instanceof TransportError || (error instanceof ApiError && error.code === "malformed_response"));
     return {
-      id, file, role, sha256,
-      status: "failed",
+      id, file, role, intakeType, sha256,
+      status: uploadUnknown ? "unprocessed" : "failed",
       fields: [],
-      detail: error instanceof Error ? error.message : "The browser could not read this file",
+      detail: uploadUnknown
+        ? "The upload result is unknown. Re-extract to check for a saved result or retry."
+        : error instanceof Error ? error.message : "The browser could not read this file",
       parser: null,
-      source: null,
+      source: intakeType ? { kind: "file" } : null,
     };
   }
 }

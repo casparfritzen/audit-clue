@@ -1,216 +1,233 @@
-// SchemeQueueView.swift
-// Left column, ported from `frontend/src/components/SchemeQueue.tsx`: header with dataset
-// switch and locks, search by person / entity / Entry number, the four status lanes in server
-// order (Ready to draft, Needs review, Needs documents, Sent), the collapsed look-alikes section,
-// and the Sign-off / Claims footer. No scores are shown; counts come from the server lists.
-
+// The searchable case queue groups server-reported schemes by their next audit decision.
 import SwiftUI
 
-/// Scheme queue column.
 struct SchemeQueueView: View {
     @Environment(WorkbenchStore.self) private var store
     @Environment(TrayStore.self) private var tray
     @Environment(WorkbenchUIState.self) private var ui
+    @Environment(EvidenceWorkspace.self) private var workspace
+    @Environment(AuthService.self) private var auth
+    let onCases: () -> Void
+    let onAccount: () -> Void
+
     @State private var query = ""
     @State private var closedLanes: Set<QueueLane> = []
-    @State private var lookalikesOpen = false
+    @State private var showCleared = false
+    private var needle: String { query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
 
     var body: some View {
-        List {
-            Section {
-                HeaderBar()
-            }
-            .listRowBackground(Theme.paper)
-
-            content
-        }
-        .listStyle(.sidebar)
-        .scrollContentBackground(.hidden)
-        .background(Theme.canvas)
-        .searchable(text: $query, placement: .sidebar, prompt: "Person, entity or Entry number")
-        .onChange(of: wantsEntrySearch) { _, wants in if wants { store.ensureEntryIndex() } }
-        .refreshable { store.refreshAll() }
-        .navigationTitle("Schemes")
-        .navigationBarTitleDisplayMode(.inline)
-        .safeAreaInset(edge: .bottom) { footer }
-    }
-
-    /// Selects a scheme. On iPhone it also pushes the case screen; the store's first-scheme
-    /// preselection at launch does not, because only a tap calls this.
-    private func select(_ leadId: String) {
-        if leadId != store.selectedLeadID { store.selectLead(leadId) }
-        ui.compactColumn = .content
-    }
-
-    /// One tappable queue card with an explicit selected state (iPad only; iPhone pushes).
-    private func row(_ lead: LeadSummary, subtitle: String, muted: Bool = false) -> some View {
-        let selected = !ui.isCompact && lead.leadId == store.selectedLeadID
-        return Button { select(lead.leadId) } label: {
-            QueueRow(lead: lead, subtitle: subtitle, muted: muted)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .listRowBackground(selected ? Theme.selected : Theme.canvas)
-        .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-
-    private var needle: String { query.trimmingCharacters(in: .whitespaces).lowercased() }
-
-    private var wantsEntrySearch: Bool {
-        needle.firstMatch(of: /\d{3,}/) != nil
-    }
-
-    @ViewBuilder
-    private var content: some View {
-        if let list = store.leads.value {
-            let trayIds = Set(tray.drafts(for: store.dataset).map(\.leadId))
-            let visibleLeads = list.leads.filter(matches)
-            let visibleLookalikes = list.lookalikes.filter(matches)
-
-            if wantsEntrySearch && store.entryIndex.building {
-                Text("Indexing entries: \(store.entryIndex.done) / \(store.entryIndex.total)")
-                    .font(.system(size: 13)).foregroundStyle(Theme.ink3)
-            }
-            if store.leads.isError, let message = store.leads.errorMessage {
-                Banner(tone: .bad, title: "Queue refresh failed",
-                       detail: "\(message). The list below is from the last successful load.",
-                       actionLabel: "Retry", action: store.refreshAll)
-                    .listRowInsets(EdgeInsets())
-            }
-
-            ForEach(lanes(visibleLeads, trayIds: trayIds), id: \.lane) { group in
-                Section(isExpanded: laneBinding(group.lane)) {
-                    ForEach(group.items) { lead in
-                        row(lead, subtitle: LeadRules.actorSubtitle(
-                            lead, lane: group.lane, inTray: trayIds.contains(lead.leadId)))
-                    }
-                } header: {
-                    HStack(spacing: 6) {
-                        Circle().fill(Theme.color(group.lane.tone)).frame(width: 7, height: 7)
-                            .accessibilityHidden(true)
-                        Text(group.lane == .sent && store.dataset == .final ? "Filed (pending)" : group.lane.label)
-                        Spacer()
-                        Text("\(group.items.count)").font(Theme.mono(12)).foregroundStyle(Theme.ink3)
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 10) {
+                    caseButton
+                    Button(action: onAccount) {
+                        Group {
+                            if let name = auth.name ?? auth.email, !name.isEmpty {
+                                Text(DocHelpers.initials(name)).font(Theme.ui(13, weight: .semibold))
+                            } else { Image(systemName: "person") }
+                        }
+                        .frame(width: 44, height: 44)
+                        .background(Theme.paper, in: Circle())
+                        .overlay(Circle().strokeBorder(Theme.cardBorder))
+                    }.accessibilityLabel("Account")
+                }
+                Text("Schemes").font(Theme.title(34)).accessibilityAddTraits(.isHeader)
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(Theme.mute)
+                    TextField("Search schemes, people, entities", text: $query)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled().font(Theme.ui(15.5))
+                    if !query.isEmpty {
+                        Button { query = "" } label: {
+                            Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44)
+                        }.accessibilityLabel("Clear search")
                     }
                 }
+                .padding(.leading, 12).frame(minHeight: 44)
+                .background(Theme.buttonSecondary, in: RoundedRectangle(cornerRadius: 12))
+                if workspace.isImported {
+                    StateMessage(title: "No schemes in this case", detail: "Your imported files are available in Evidence.")
+                } else {
+                    queue
+                }
+                meter
             }
+            .padding(.horizontal, 16).padding(.vertical, 10)
+        }
+        .buttonStyle(.plain)
+        .background(Theme.canvas)
+        .foregroundStyle(Theme.ink)
+        .scrollDismissesKeyboard(.interactively)
+        .onChange(of: query) {
+            if !workspace.isImported, needle.firstMatch(of: /\d{3,}/) != nil { store.ensureEntryIndex() }
+        }
+        .onChange(of: workspace.scopeKey) {
+            query = ""
+            closedLanes = []
+            showCleared = false
+        }
+        .refreshable { if !workspace.isImported { store.refreshAll() } }
+    }
 
-            if visibleLeads.isEmpty {
-                Text(list.leads.isEmpty ? "The server returned no schemes for this dataset." : "No scheme matches.")
-                    .font(.system(size: 14)).foregroundStyle(Theme.ink3)
+    private var caseButton: some View {
+        let title = workspace.isImported ? workspace.caseTitle : store.dataset.company
+        let subtitle = workspace.isImported ? "New case · \(Format.plural(workspace.localFiles.count, "file"))"
+            : store.dataset == .final ? "Final dataset · PBC locked" : "Practice dataset"
+        return Button(action: onCases) {
+            HStack(spacing: 10) {
+                Text(String(title.prefix(1)).uppercased())
+                    .font(Theme.ui(15, weight: .semibold)).frame(width: 30, height: 30)
+                    .background(Theme.buttonSecondary, in: RoundedRectangle(cornerRadius: 8))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title).font(Theme.ui(15, weight: .medium)).lineLimit(1)
+                    Text(subtitle).font(Theme.ui(12)).foregroundStyle(Theme.mute)
+                }
+                Spacer()
+                Image(systemName: "chevron.up.chevron.down").font(.caption).foregroundStyle(Theme.mute)
             }
+            .padding(.leading, 6).padding(.trailing, 10).frame(minHeight: 44)
+            .background(Theme.paper, in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.cardBorder))
+        }.accessibilityHint("Switch case or start a new case")
+    }
 
-            if !visibleLookalikes.isEmpty {
-                Section(isExpanded: Binding(get: { lookalikesOpen || !needle.isEmpty },
-                                            set: { lookalikesOpen = $0 })) {
-                    ForEach(visibleLookalikes) { lead in
-                        row(lead, subtitle: LeadRules.lookalikeCaption(lead), muted: true)
+    @ViewBuilder private var queue: some View {
+        if let list = store.leads.value {
+            let filtered = list.leads.filter(matches)
+            let cleared = list.lookalikes.filter(matches)
+            let drafts = Set(tray.drafts(for: store.dataset).map(\.leadId))
+            let lanes = Dictionary(grouping: filtered) { lead in
+                LeadRules.lane(lead, leadClaims: store.leadClaims[lead.leadId], standing: store.claims.claims,
+                               inTray: drafts.contains(lead.leadId), reading: store.leadReadings[lead.leadId])
+            }
+            if let message = store.leads.errorMessage {
+                Banner(tone: .warn, title: "Queue refresh failed", detail: message,
+                       actionLabel: "Retry", action: store.refreshAll)
+            }
+            if store.entryIndex.building {
+                Text("Indexing entries · \(store.entryIndex.done) of \(store.entryIndex.total)")
+                    .font(Theme.ui(13)).foregroundStyle(Theme.ink3)
+            }
+            ForEach(QueueLane.allCases) { lane in
+                if let rows = lanes[lane] { laneSection(lane, rows: rows) }
+            }
+            if filtered.isEmpty && cleared.isEmpty {
+                Text(needle.isEmpty ? "No schemes in this dataset." : "No schemes match that search.")
+                    .font(Theme.ui(15)).foregroundStyle(Theme.ink3).padding(.vertical)
+            }
+            if !cleared.isEmpty {
+                Button { showCleared.toggle() } label: {
+                    HStack {
+                        Image(systemName: "checkmark.shield").foregroundStyle(Theme.ok)
+                        Text("\(Format.plural(cleared.count, "look-alike")) cleared by records")
+                        Spacer()
+                        Image(systemName: showCleared ? "chevron.up" : "chevron.down")
+                    }.font(Theme.ui(15)).foregroundStyle(Theme.ink2).frame(minHeight: 44)
+                }
+                if showCleared || !needle.isEmpty {
+                    ForEach(cleared) { lead in
+                        Button { select(lead) } label: {
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(lead.title).font(Theme.ui(15, weight: .medium))
+                                if let reason = lead.clearedReason { Text(reason).font(Theme.ui(13)).foregroundStyle(Theme.ink2) }
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading).padding(12)
+                            .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.cardBorder, style: StrokeStyle(dash: [4,3])))
+                        }
                     }
-                } header: {
-                    Text("\(Format.plural(visibleLookalikes.count, "look-alike")) cleared by records")
                 }
             }
         } else if store.leads.isError {
             OfflinePanel(compact: true)
-        } else {
-            ForEach(0..<4, id: \.self) { _ in
-                QueueRow.placeholder
+        } else { ProgressView("Loading schemes…").frame(maxWidth: .infinity, minHeight: 80) }
+    }
+
+    /// Keeps long lanes lazy, including the full Final dataset.
+    private func laneSection(_ lane: QueueLane, rows: [LeadSummary]) -> some View {
+        let open = !closedLanes.contains(lane)
+        return VStack(spacing: 0) {
+            Button {
+                if open { closedLanes.insert(lane) } else { closedLanes.remove(lane) }
+            } label: {
+                HStack(spacing: 8) {
+                    Circle().fill(lane.color).frame(width: 8, height: 8)
+                    Text(lane.label).font(Theme.ui(15, weight: .medium))
+                    Spacer()
+                    Text("\(rows.count)").font(Theme.mono(13))
+                    Image(systemName: open ? "chevron.down" : "chevron.right").font(.caption)
+                }.padding(.horizontal, 4).foregroundStyle(Theme.ink2).frame(minHeight: 44)
+            }.accessibilityValue(open ? "Expanded" : "Collapsed")
+            if open {
+                LazyVStack(spacing: 0) {
+                    ForEach(rows) { lead in
+                        Button { select(lead) } label: {
+                            HStack(spacing: 9) {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(lead.title).font(Theme.ui(15, weight: .medium)).fixedSize(horizontal: false, vertical: true)
+                                    ViewThatFits(in: .horizontal) {
+                                        HStack(spacing: 6) { who(lead); Spacer(minLength: 4); amount(lead) }
+                                        VStack(alignment: .leading) { who(lead); amount(lead) }
+                                    }
+                                }
+                                Image(systemName: "chevron.right").font(.footnote).foregroundStyle(Theme.mute)
+                            }
+                            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading).padding(10)
+                            .background(!ui.isCompact && lead.leadId == store.selectedLeadID ? Theme.selected : Theme.paper)
+                            .contentShape(Rectangle())
+                        }
+                        if lead.id != rows.last?.id { Divider() }
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 14))
+                .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Theme.cardBorder))
             }
-            .accessibilityLabel("Loading schemes")
         }
     }
 
+    /// Names the documentary actor and the counterparty from the queue payload.
+    private func who(_ lead: LeadSummary) -> some View {
+        Text([lead.namedActor?.name, lead.entity.name].compactMap { $0 }.joined(separator: " · "))
+            .font(Theme.ui(13)).foregroundStyle(Theme.mute).lineLimit(1)
+    }
+
+    /// Formats the scheme exposure using the same currency convention as its ledger.
+    private func amount(_ lead: LeadSummary) -> some View {
+        Text(Format.usd(lead.exposureAmount)).font(Theme.mono(13)).foregroundStyle(Theme.ink2)
+            .fixedSize(horizontal: true, vertical: false)
+    }
+
+    /// Searches people and entities immediately, including indexed Entry numbers when available.
     private func matches(_ lead: LeadSummary) -> Bool {
         needle.isEmpty || LeadRules.searchText(lead, entryNumbers: store.entryIndex.byLead[lead.leadId]).contains(needle)
     }
 
-    private func laneBinding(_ lane: QueueLane) -> Binding<Bool> {
-        Binding(
-            get: { !closedLanes.contains(lane) || !needle.isEmpty },
-            set: { open in if open { closedLanes.remove(lane) } else { closedLanes.insert(lane) } })
+    /// Loads the selected scheme and opens its detail on a compact display.
+    private func select(_ lead: LeadSummary) {
+        if lead.leadId != store.selectedLeadID { store.selectLead(lead.leadId) }
+        ui.compactColumn = .content
     }
 
-    private func lanes(_ leads: [LeadSummary], trayIds: Set<String>) -> [(lane: QueueLane, items: [LeadSummary])] {
-        var buckets: [QueueLane: [LeadSummary]] = [:]
-        for lead in leads {
-            let lane = LeadRules.lane(lead, leadClaims: store.leadClaims[lead.leadId], standing: store.claims.claims,
-                                      inTray: trayIds.contains(lead.leadId), reading: store.leadReadings[lead.leadId])
-            buckets[lane, default: []].append(lead)
-        }
-        return QueueLane.allCases.compactMap { lane in
-            guard let items = buckets[lane], !items.isEmpty else { return nil }
-            return (lane, items)
-        }
-    }
-
-    private var footer: some View {
-        let trayCount = tray.drafts(for: store.dataset).count
-        return HStack(spacing: 8) {
-            Button {
-                ui.sheet = .tray
-            } label: {
-                footerTile(symbol: "tray", title: "Sign-off",
-                           value: "\(trayCount)/\(Config.DraftLimits.maxDrafts)",
-                           valueColor: trayCount > 0 ? Theme.roseInk : Theme.ink)
+    private var meter: some View {
+        let overview = store.overview.value
+        let count = workspace.isImported ? 0 : overview?.usage?.meteredUnits
+        return HStack(spacing: 6) {
+            Circle().fill(count == nil || (!workspace.isImported && store.overview.isError) ? Theme.mute : Theme.ok)
+                .frame(width: 6, height: 6)
+            Text(count.map { "\(Format.plural($0, "PBC unit")) used" } ?? "PBC usage unavailable")
+            if !workspace.isImported, let date = Format.parseISO(overview?.usageFetchedAt) {
+                Text("· synced \(date, style: .relative) ago")
             }
-            Button {
-                ui.sheet = .claims
-                Task { await store.refreshClaims() }
-            } label: {
-                footerTile(symbol: "scroll", title: "Claims",
-                           value: store.claims.claims.map { String($0.count) } ?? "—", valueColor: Theme.ink)
-            }
-        }
-        .buttonStyle(.plain)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(.bar)
-    }
-
-    private func footerTile(symbol: String, title: String, value: String, valueColor: Color) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Label(title, systemImage: symbol).font(.system(size: 13)).foregroundStyle(Theme.ink2)
-            Text(value).font(Theme.mono(15, weight: .semibold)).foregroundStyle(valueColor)
-        }
-        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .background(Theme.paper, in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.cardBorder))
-        .accessibilityElement(children: .combine)
+        }.font(Theme.ui(12)).foregroundStyle(Theme.mute).padding(.vertical, 6)
     }
 }
 
-/// One scheme card in the queue.
-private struct QueueRow: View {
-    let lead: LeadSummary
-    let subtitle: String
-    var muted = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(lead.title)
-                .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(muted ? Theme.ink2 : Theme.ink)
-                .lineLimit(2)
-            HStack(spacing: 6) {
-                Text(subtitle).font(.system(size: 13)).foregroundStyle(Theme.ink3).lineLimit(1)
-                Spacer(minLength: 4)
-                if !muted {
-                    Text(Format.usd(lead.exposureAmount)).font(Theme.mono(12)).foregroundStyle(Theme.ink2)
-                }
-            }
+extension QueueLane {
+    /// The accent used in queue and scheme headers.
+    var color: Color {
+        switch self {
+        case .ready: Theme.roseInk
+        case .review: Color(hex: 0xF0A93A)
+        case .docs: Theme.mute
+        case .sent: Theme.ink
         }
-        .padding(.vertical, 3)
-    }
-
-    /// Grey placeholder row shown while `/leads` loads.
-    static var placeholder: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            RoundedRectangle(cornerRadius: 4).fill(Theme.line).frame(height: 14)
-            RoundedRectangle(cornerRadius: 4).fill(Theme.line).frame(width: 140, height: 11)
-        }
-        .padding(.vertical, 6)
     }
 }

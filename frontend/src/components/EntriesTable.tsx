@@ -1,5 +1,5 @@
 /**
- * Entries tab: v7 seven-column CSS grid with sticky header, diagnostic-first ordering,
+ * Entries tab (v8 handover §5): seven-column grid (min-width 972px, scrolls horizontally) with sticky header, diagnostic-first ordering,
  * inline ClickHouse journal drill-down, and metered single-entry PBC pulls.
  * Preparer and approver remain muted ledger metadata, never styled as findings.
  */
@@ -7,7 +7,7 @@ import { ChevronDown, ChevronRight } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { HOSTED_WORKBENCH } from "../config";
 import type { DatasetKey, LeadDetail } from "../types/contract";
-import { formatUsd } from "../utils/format";
+import { formatUsd, plural } from "../utils/format";
 import { PULL_STATE, TONE_BADGE } from "../utils/semantics";
 import { EntryDrilldown } from "./EntryDrilldown";
 
@@ -64,7 +64,7 @@ export function EntriesTable({ dataset, lead, pendingPull, pbcLocked, initialOpe
 
   const busy = pendingPull !== null;
   const entriesNote = HOSTED_WORKBENCH ? "Held evidence only" : pendingPull ? `Pulling ${pendingPull}…` : pbcLocked ? "PBC locked on Final" : "";
-  const summaryPrefix = `${lead.entries.length} ${lead.entries.length === 1 ? "entry" : "entries"} · ${heldCount} held`;
+  const summaryPrefix = `${plural(lead.entries.length, "entry", "entries")} · ${heldCount} held`;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-paper">
@@ -91,7 +91,6 @@ export function EntriesTable({ dataset, lead, pendingPull, pbcLocked, initialOpe
         <div className="min-h-0 flex-1 overflow-auto">
           <div className="min-w-[972px]">
           <div
-            role="row"
             className={`sticky top-0 z-[2] grid ${GRID_COLS} h-[32px] items-center border-y border-line bg-paper text-[12px] text-ink-3`}
           >
             <span className="pl-4">Entry</span>
@@ -119,6 +118,7 @@ export function EntriesTable({ dataset, lead, pendingPull, pbcLocked, initialOpe
                 ? "Retry · 1 unit"
                 : "Pull · 1 unit";
             const replayLabel = pulling ? "Replaying…" : "Replay · free";
+            const drillId = `entry-lines-${entry.entry_number.replace(/[^A-Za-z0-9_-]/g, "_")}`;
 
             return (
               <div key={entry.entry_number} className="border-b border-line">
@@ -129,6 +129,7 @@ export function EntriesTable({ dataset, lead, pendingPull, pbcLocked, initialOpe
                     <button
                       type="button"
                       aria-expanded={isOpen}
+                      aria-controls={isOpen ? drillId : undefined}
                       onClick={() => toggle(entry.entry_number)}
                       className="flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 font-mono text-[11.5px] whitespace-nowrap text-ink tabular-nums"
                     >
@@ -182,7 +183,7 @@ export function EntriesTable({ dataset, lead, pendingPull, pbcLocked, initialOpe
                         onClick={() => onPull(entry.entry_number)}
                         className={`h-[28px] w-full cursor-pointer rounded-[7px] border-0 text-[12px] font-medium whitespace-nowrap transition-colors disabled:cursor-not-allowed ${
                           entry.diagnostic
-                            ? "bg-ink text-on-ink hover:bg-ink/90"
+                            ? "bg-ink text-on-ink hover:bg-ink-hover"
                             : "bg-btn-secondary text-ink hover:bg-btn-secondary-hover"
                         } ${busy && !pulling ? "opacity-35" : ""}`}
                       >
@@ -213,7 +214,11 @@ export function EntriesTable({ dataset, lead, pendingPull, pbcLocked, initialOpe
                   </span>
                 </div>
 
-                {isOpen ? <EntryDrilldown dataset={dataset} entryNumber={entry.entry_number} engineLabel={engineLabel} /> : null}
+                {isOpen ? (
+                  <div id={drillId}>
+                    <EntryDrilldown dataset={dataset} entryNumber={entry.entry_number} engineLabel={engineLabel} />
+                  </div>
+                ) : null}
               </div>
             );
           })}

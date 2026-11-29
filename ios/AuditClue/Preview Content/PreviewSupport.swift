@@ -44,6 +44,7 @@ private struct PreviewHost<Content: View>: View {
     @State private var tray = TrayStore()
     @State private var ui = WorkbenchUIState()
     @State private var auth = AuthService()
+    @State private var workspace = EvidenceWorkspace()
 
     var body: some View {
         content()
@@ -51,7 +52,8 @@ private struct PreviewHost<Content: View>: View {
             .environment(tray)
             .environment(ui)
             .environment(auth)
-            .preferredColorScheme(.light)
+            .environment(workspace)
+            .preferredColorScheme(.dark)
             .tint(Theme.ink)
     }
 }

@@ -38,7 +38,7 @@ export function Banner({ tone, title, children, actions, onDismiss, compact = fa
   return (
     <div
       role={tone === "bad" || tone === "warn" ? "alert" : "status"}
-      className={`flex items-start gap-2 rounded border px-3 ${compact ? "py-1" : "py-2"} ${TONE_BOX[tone]} ${className}`}
+      className={`flex items-start gap-2 rounded-[10px] border px-3 ${compact ? "py-1" : "py-2"} ${TONE_BOX[tone]} ${className}`}
     >
       <Icon size={18} strokeWidth={2.25} className={`shrink-0 ${compact ? "mt-1" : "mt-0.5"} ${color}`} aria-hidden="true" />
       {compact ? (
@@ -57,7 +57,7 @@ export function Banner({ tone, title, children, actions, onDismiss, compact = fa
         <button
           type="button"
           onClick={onDismiss}
-          className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded px-2 text-[13px] font-semibold text-ink hover:bg-black/5"
+          className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded px-2 text-[13px] font-semibold text-ink hover:bg-hover"
         >
           <X size={14} aria-hidden="true" />
           Dismiss

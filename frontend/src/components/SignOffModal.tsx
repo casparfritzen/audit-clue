@@ -1,12 +1,12 @@
 /**
  * Centered v7 sign-off modal for batched accusation submission (1..10 drafts per Vonage SMS).
- *   Step 1  Frozen batch summary + Factor 1 operator passphrase -> POST /accuse/start-2fa.
- *   Step 2  Destination hint, channel and live expiry countdown + 6-digit OTP -> POST /accuse/confirm.
+ *   Step 1  Review the batch as a Google-authenticated operator or enter the standalone passphrase.
+ *   Step 2  Enter the six-digit code for the frozen batch before it expires.
  *   Step 3  Per-draft server receipts or explicit delivery_unknown state + inline/drawer reconciliation.
  * The OTP is never displayed. Mock hints are strictly gated behind `MOCK_ENABLED`.
  */
 import { X } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   ApiError,
   DeliveryUnknownError,
@@ -16,8 +16,9 @@ import {
   extractFieldErrors,
   getAccusations,
   start2fa,
+  startHostedBatch2fa,
 } from "../api/client";
-import { DATASET_LABELS, MOCK_ENABLED, OTP_LENGTH } from "../config";
+import { DATASET_LABELS, HOSTED_WORKBENCH, MOCK_ENABLED, OTP_LENGTH } from "../config";
 import { failed, idle, loading, ready, type Loadable } from "../state/loadable";
 import type { TrayDraft } from "../state/useTray";
 import type {
@@ -78,7 +79,7 @@ function ReconcileNote({
   return (
     <span className="inline-flex flex-wrap items-center gap-1.5 text-ink">
       Found in standing claims: <span className="font-mono">{claim.accusation_id}</span>
-      <span className={`inline-flex h-[18px] items-center rounded-[4px] px-1.5 text-[11px] ${TONE_BADGE[semantic.tone]}`}>
+      <span className={`inline-flex h-5 items-center rounded-[4px] px-1.5 text-[12.5px] ${TONE_BADGE[semantic.tone]}`}>
         {semantic.label}
       </span>
     </span>
@@ -106,6 +107,7 @@ export function SignOffModal({
   const [noAnswer, setNoAnswer] = useState(false);
   const [reconcile, setReconcile] = useState<Loadable<AccusationsResponse>>(idle());
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const processing = useRef(false);
 
   const draftIds = batch.map((item) => item.draftId);
   const localDrafts = batch.map((item) => item.draft);
@@ -128,14 +130,18 @@ export function SignOffModal({
   const remaining = challenge ? secondsUntil(challenge.expires_at, nowMs) : null;
   const expired = remaining !== null && remaining <= 0;
 
-  const submitPassphrase = async (event: FormEvent) => {
+  const submitReview = async (event: FormEvent) => {
     event.preventDefault();
-    if (busy || passphrase.trim().length === 0) return;
+    if (processing.current || localDrafts.length === 0 ||
+        (HOSTED_WORKBENCH ? dataset !== "final" : passphrase.trim().length === 0)) return;
+    processing.current = true;
     setBusy(true);
     setError(null);
     setFieldErrors([]);
     try {
-      const response = await start2fa(dataset, { operator_passphrase: passphrase, drafts: localDrafts });
+      const response = HOSTED_WORKBENCH
+        ? await startHostedBatch2fa(localDrafts)
+        : await start2fa(dataset, { operator_passphrase: passphrase, drafts: localDrafts });
       setChallenge(response);
       setPassphrase("");
       setCode("");
@@ -143,7 +149,9 @@ export function SignOffModal({
       setStep("otp");
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
-        setError("Passphrase rejected (401 bad_passphrase). No code was sent.");
+        setError(HOSTED_WORKBENCH
+          ? "Sign in to the War-Room again. No code was sent."
+          : "Passphrase rejected (401 bad_passphrase). No code was sent.");
       } else if (err instanceof ApiError && err.status === 403) {
         setError("Accusations are locked on the server (403 accusation_locked). No code was sent.");
       } else if (err instanceof ApiError && err.status === 422) {
@@ -160,13 +168,15 @@ export function SignOffModal({
         setError(describeError(err));
       }
     } finally {
+      processing.current = false;
       setBusy(false);
     }
   };
 
   const submitCode = async (event: FormEvent) => {
     event.preventDefault();
-    if (busy || challenge === null || code.length !== OTP_LENGTH || expired) return;
+    if (processing.current || challenge === null || code.length !== OTP_LENGTH || expired) return;
+    processing.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -176,12 +186,18 @@ export function SignOffModal({
         setCode("");
         return;
       }
+      if (HOSTED_WORKBENCH && (response.receipts.length !== draftIds.length ||
+          response.receipts.some((receipt, index) => receipt?.index !== index))) {
+        throw new DeliveryUnknownError("The server did not account for all drafts in the approved batch.");
+      }
+      setCode("");
       setResult(response);
       setStep("receipts");
       onReceipts(draftIds, response.receipts);
       onSettled();
     } catch (err) {
       if (err instanceof DeliveryUnknownError) {
+        setCode("");
         setNoAnswer(true);
         setStep("receipts");
         onDeliveryUnknown(draftIds);
@@ -190,6 +206,7 @@ export function SignOffModal({
         setError(`${describeError(err)}. Nothing is confirmed as submitted.`);
       }
     } finally {
+      processing.current = false;
       setBusy(false);
     }
   };
@@ -219,16 +236,16 @@ export function SignOffModal({
   const unindexedErrors = fieldErrors.filter((item) => item.index < 0 || item.index >= localDrafts.length);
 
   return (
-    <div className="fixed inset-0 z-[60] grid place-items-center bg-backdrop/50 p-5">
+    <div className="fixed inset-0 z-[60] grid place-items-center bg-[var(--color-scrim-signoff,color-mix(in_srgb,var(--color-backdrop)_45%,transparent))] p-6">
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="signoff-title"
-        className="flex max-h-[calc(100vh-40px)] w-[560px] max-w-full flex-col overflow-hidden rounded-[12px] bg-paper shadow-[0_24px_64px_rgb(0_0_0/0.4)]"
+        className="flex max-h-[calc(100vh-48px)] w-[560px] max-w-full flex-col overflow-hidden rounded-[14px] bg-paper shadow-[0_24px_64px_var(--color-shadow-modal,rgb(0_0_0/0.4))]"
       >
-        <header className="shrink-0 px-5 pt-[18px]">
+        <header className="shrink-0 px-6 pt-[22px]">
           <div className="flex items-center">
-            <span className="text-[11.5px] text-ink-muted">
+            <span className="text-[13px] whitespace-nowrap text-ink-muted">
               Sign-off · {DATASET_LABELS[dataset]} · step {stepNum} of 3
             </span>
             <button
@@ -236,15 +253,23 @@ export function SignOffModal({
               disabled={busy}
               onClick={onClose}
               aria-label="Close"
-              className="ml-auto grid h-[26px] w-[26px] cursor-pointer place-items-center rounded-[6px] border-0 bg-transparent text-ink-3 hover:bg-selected disabled:cursor-not-allowed disabled:opacity-40"
+              className="ml-auto grid size-[30px] shrink-0 cursor-pointer place-items-center rounded-[7px] border-0 bg-transparent text-ink-3 hover:bg-selected hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
             >
-              <X size={14} aria-hidden="true" />
+              <X size={16} aria-hidden="true" />
             </button>
           </div>
-          <h2 id="signoff-title" className="mt-0.5 text-[17px] font-semibold tracking-[-0.015em] text-ink">
+          <h2 id="signoff-title" className="mt-0.5 text-[20px] font-semibold tracking-[-0.015em] text-ink">
             {heading}
           </h2>
-          <div className="mt-3 flex gap-1" aria-hidden="true">
+          <div
+            className="mt-3.5 flex gap-1"
+            role="progressbar"
+            aria-label="Sign-off progress"
+            aria-valuemin={1}
+            aria-valuemax={3}
+            aria-valuenow={stepNum}
+            aria-valuetext={`Step ${stepNum} of 3`}
+          >
             {[1, 2, 3].map((n) => (
               <span
                 key={n}
@@ -254,31 +279,31 @@ export function SignOffModal({
           </div>
         </header>
 
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-3.5">
+        <div className="min-h-0 flex-1 overflow-y-auto px-6 py-[18px]">
           {step === "review" ? (
-            <form id="signoff-review" onSubmit={submitPassphrase}>
+            <form id="signoff-review" onSubmit={submitReview}>
               <div>
                 {batch.map((item, index) => {
                   const rowErrors = fieldErrors.filter((err) => err.index === index);
                   const entryCount = item.draft.transaction_ids.length;
                   return (
-                    <div key={item.draftId} className="border-b border-line py-2 text-[12.5px]">
-                      <div className="font-medium text-ink wrap-anywhere">
+                    <div key={item.draftId} className="border-b border-line py-2.5">
+                      <div className="text-[14.5px] font-medium text-ink wrap-anywhere">
                         {item.draft.name}{" "}
-                        <span className="font-mono text-[11.5px] font-normal text-ink-3 tabular-nums">
+                        <span className="font-mono text-[13px] font-normal text-ink-3 tabular-nums">
                           #{item.draft.employee_id}
                         </span>
                       </div>
-                      <div className="text-[11.5px] text-ink-4 wrap-anywhere">
+                      <div className="text-[13.5px] text-ink-4 wrap-anywhere">
                         {item.leadTitle} · {entryCount} {entryCount === 1 ? "entry" : "entries"}
                       </div>
                       {item.overridden.length > 0 ? (
-                        <div className="mt-0.5 text-[11.5px] text-bad">
+                        <div className="mt-0.5 text-[13.5px] text-bad">
                           Overrides failed check: {item.overridden.join(", ")}
                         </div>
                       ) : null}
                       {rowErrors.map((err, errorIdx) => (
-                        <div key={errorIdx} className="mt-0.5 text-[11.5px] text-bad wrap-anywhere">
+                        <div key={errorIdx} className="mt-0.5 text-[13.5px] text-bad wrap-anywhere">
                           422 · <span className="font-mono">{err.field}</span>: {err.message}
                         </div>
                       ))}
@@ -288,7 +313,7 @@ export function SignOffModal({
               </div>
 
               {unindexedErrors.length > 0 ? (
-                <ul className="mt-2 m-0 list-none space-y-1 p-0 text-[11.5px] text-bad">
+                <ul className="m-0 mt-2 list-none space-y-1 p-0 text-[13.5px] text-bad">
                   {unindexedErrors.map((item, index) => (
                     <li key={index}>
                       422 · <span className="font-mono">{item.field}</span>: {item.message}
@@ -297,19 +322,25 @@ export function SignOffModal({
                 </ul>
               ) : null}
 
-              <label className="mt-3.5 block">
-                <span className="mb-1 block text-[12px] text-ink-3">Operator passphrase</span>
-                <input
-                  type="password"
-                  value={passphrase}
-                  onChange={(event) => setPassphrase(event.target.value)}
-                  autoComplete="off"
-                  autoFocus
-                  className="h-[36px] w-full rounded-[7px] border border-line-strong bg-paper px-2.5 text-[13px] text-ink outline-none focus:border-ink"
-                />
-              </label>
-              {MOCK_ENABLED ? (
-                <p className="mt-1.5 mb-0 text-[11.5px] text-ink-muted">
+              {HOSTED_WORKBENCH ? (
+                <p className="mt-[18px] mb-0 text-[14px] text-ink-3">
+                  One SMS code authorizes the drafts shown here. Verifying it submits this batch to Cortea.
+                </p>
+              ) : (
+                <label className="mt-[18px] block">
+                  <span className="mb-1.5 block text-[14px] text-ink-3">Operator passphrase</span>
+                  <input
+                    type="password"
+                    value={passphrase}
+                    onChange={(event) => setPassphrase(event.target.value)}
+                    autoComplete="off"
+                    autoFocus
+                    className="h-[42px] w-full rounded-[9px] border border-line-control bg-paper px-3 text-[15px] text-ink outline-none focus:border-ink"
+                  />
+                </label>
+              )}
+              {MOCK_ENABLED && !HOSTED_WORKBENCH ? (
+                <p className="mt-1.5 mb-0 text-[13px] text-ink-muted">
                   Mock: &quot;wrong&quot; returns 401, &quot;locked&quot; returns 403.
                 </p>
               ) : null}
@@ -318,16 +349,16 @@ export function SignOffModal({
 
           {step === "otp" && challenge ? (
             <form id="signoff-otp" onSubmit={submitCode}>
-              <p className="m-0 text-[12.5px] text-ink-body">
+              <p className="m-0 text-[14.5px] text-ink-body">
                 A code was sent to <span className="font-mono text-ink">{challenge.destination_hint}</span> via{" "}
-                {challenge.channel === "sms" ? "SMS" : "sandbox"}. It expires at{" "}
+                {!HOSTED_WORKBENCH && challenge.channel === "sandbox" ? "sandbox" : "SMS"}. It expires at{" "}
                 <span className="font-mono text-ink tabular-nums">{formatClockSeconds(challenge.expires_at)}</span>
                 {remaining !== null ? (expired ? " (expired)" : ` (${remaining} s left)`) : ""} and signs all{" "}
                 {frozenDrafts.length} draft{frozenDrafts.length === 1 ? "" : "s"}.
               </p>
 
-              {challenge.channel === "sandbox" ? (
-                <p className="mt-1.5 mb-0 text-[11.5px] text-ink-3">
+              {!HOSTED_WORKBENCH && challenge.channel === "sandbox" ? (
+                <p className="mt-1.5 mb-0 text-[13px] text-ink-3">
                   Sandbox channel: the code is written to the server log only. This screen never shows a code.
                 </p>
               ) : null}
@@ -344,19 +375,19 @@ export function SignOffModal({
                 autoFocus
                 disabled={expired}
                 aria-label={`${OTP_LENGTH}-digit verification code`}
-                className="mt-3.5 block h-[44px] w-[172px] rounded-[8px] border border-line-strong bg-paper px-3 font-mono text-[20px] tracking-[0.28em] text-ink tabular-nums outline-none focus:border-ink disabled:bg-mute-bg"
+                className="mt-4 block h-[52px] w-[200px] max-w-full rounded-[9px] border border-line-control bg-paper px-4 font-mono text-[24px] tracking-[0.3em] text-ink tabular-nums outline-none focus:border-ink disabled:bg-mute-bg"
               />
 
-              {MOCK_ENABLED ? (
-                <p className="mt-1.5 mb-0 text-[11.5px] text-ink-muted">
+              {MOCK_ENABLED && !HOSTED_WORKBENCH ? (
+                <p className="mt-2 mb-0 text-[13px] text-ink-muted">
                   Mock: 000000 not verified · 999999 delivery unknown · 888888 rejected.
                 </p>
               ) : null}
 
-              {expired ? (
+              {expired && (!HOSTED_WORKBENCH || !busy) ? (
                 <div
                   role="alert"
-                  className="mt-3 flex flex-wrap items-center justify-between gap-2.5 rounded-[8px] bg-warn-bg px-3 py-2 text-[11.5px] text-warn"
+                  className="mt-3.5 flex flex-wrap items-center justify-between gap-2.5 rounded-[8px] bg-warn-bg px-3 py-2.5 text-[14px] text-warn"
                 >
                   <span>The code expired. Nothing was submitted.</span>
                   <button
@@ -366,7 +397,7 @@ export function SignOffModal({
                       setError(null);
                       setStep("review");
                     }}
-                    className="h-[28px] cursor-pointer rounded-[6px] border-0 bg-paper px-2.5 text-[11.5px] font-medium text-ink hover:bg-selected"
+                    className="h-8 cursor-pointer rounded-[7px] border-0 bg-paper px-3 text-[13.5px] font-medium text-ink hover:bg-selected"
                   >
                     Back to step 1
                   </button>
@@ -374,8 +405,10 @@ export function SignOffModal({
               ) : null}
 
               {busy ? (
-                <p role="status" className="mt-2.5 mb-0 text-[11.5px] text-ink-3">
-                  Submitting to Cortea (timeout 90 s). Keep this window open.
+                <p role="status" className="mt-2.5 mb-0 text-[13px] text-ink-3">
+                  {HOSTED_WORKBENCH
+                    ? "Checking the code and submitting the verified batch. Keep this window open."
+                    : "Submitting to Cortea (timeout 90 s). Keep this window open."}
                 </p>
               ) : null}
             </form>
@@ -386,10 +419,10 @@ export function SignOffModal({
               {noAnswer ? (
                 <div
                   role="alert"
-                  className="mb-2.5 rounded-[8px] bg-warn-bg px-3 py-2.5 text-[12px] text-warn"
+                  className="mb-3 rounded-[8px] bg-warn-bg px-3 py-2.5 text-[14px] text-warn"
                 >
                   <div className="font-medium">Delivery unknown — the submission got no answer</div>
-                  <p className="mt-1 mb-0 text-ink-body">
+                  <p className="mt-1 mb-0 text-[13.5px] text-ink-body">
                     No receipt arrived, so none is shown. Cortea may have recorded some or all of the{" "}
                     {frozenDrafts.length} draft{frozenDrafts.length === 1 ? "" : "s"}. Reconcile standing claims before
                     any resend. The drafts stay in the tray.
@@ -402,26 +435,26 @@ export function SignOffModal({
                     const unknownSemantic = RECEIPT_OUTCOME.delivery_unknown;
                     const claim = reconciledClaims ? matchClaim(reconciledClaims, draft) : null;
                     return (
-                      <div key={index} className="border-b border-line py-2.5 text-[12.5px]">
-                        <div className="flex items-center gap-1.5">
-                          <span className="min-w-0 font-medium text-ink wrap-anywhere">{draft.name}</span>
-                          <span className="shrink-0 font-mono text-[11.5px] text-ink-3 tabular-nums">
+                      <div key={index} className="border-b border-line py-3">
+                        <div className="flex items-center gap-2">
+                          <span className="min-w-0 text-[14.5px] font-medium text-ink wrap-anywhere">{draft.name}</span>
+                          <span className="shrink-0 font-mono text-[13px] text-ink-3 tabular-nums">
                             #{draft.employee_id}
                           </span>
                           <span
-                            className={`ml-auto inline-flex h-[20px] shrink-0 items-center rounded-[5px] px-[7px] text-[11.5px] whitespace-nowrap ${TONE_BADGE[unknownSemantic.tone]}`}
+                            className={`ml-auto inline-flex h-6 shrink-0 items-center rounded-[6px] px-2 text-[14px] whitespace-nowrap ${TONE_BADGE[unknownSemantic.tone]}`}
                           >
                             {unknownSemantic.label}
                           </span>
                         </div>
-                        <div className="mt-0.5 text-[12px] text-ink-body">
+                        <div className="mt-[3px] text-[14px] text-ink-body">
                           <ReconcileNote
                             claims={reconciledClaims}
                             claim={claim}
                             fetchedAt={reconcile.data?.fetched_at ?? null}
                           />
                         </div>
-                        <div className="mt-0.5 text-[11.5px] text-ink-muted">
+                        <div className="mt-0.5 text-[13px] text-ink-muted">
                           No accusation ID · — of {draft.transaction_ids.length} entries matched
                         </div>
                       </div>
@@ -434,27 +467,27 @@ export function SignOffModal({
                         ? matchClaim(reconciledClaims, frozenDrafts[receipt.index])
                         : null;
                     return (
-                      <div key={receipt.index} className="border-b border-line py-2.5 text-[12.5px]">
-                        <div className="flex items-center gap-1.5">
-                          <span className="min-w-0 font-medium text-ink wrap-anywhere">
+                      <div key={receipt.index} className="border-b border-line py-3">
+                        <div className="flex items-center gap-2">
+                          <span className="min-w-0 text-[14.5px] font-medium text-ink wrap-anywhere">
                             {receipt.name}
                           </span>
-                          <span className="shrink-0 font-mono text-[11.5px] text-ink-3 tabular-nums">
+                          <span className="shrink-0 font-mono text-[13px] text-ink-3 tabular-nums">
                             #{receipt.employee_id}
                           </span>
                           <span
-                            className={`ml-auto inline-flex h-[20px] shrink-0 items-center rounded-[5px] px-[7px] text-[11.5px] whitespace-nowrap ${TONE_BADGE[semantic.tone]}`}
+                            className={`ml-auto inline-flex h-6 shrink-0 items-center rounded-[6px] px-2 text-[14px] whitespace-nowrap ${TONE_BADGE[semantic.tone]}`}
                           >
                             {semantic.label}
                           </span>
                         </div>
-                        <div className="mt-0.5 text-[12px] text-ink-body wrap-anywhere">{receipt.message}</div>
-                        <div className="mt-0.5 text-[11.5px] text-ink-muted">
+                        <div className="mt-[3px] text-[14px] text-ink-body wrap-anywhere">{receipt.message}</div>
+                        <div className="mt-0.5 text-[13px] text-ink-muted">
                           {receipt.accusation_id ?? "No accusation ID"} · {receipt.entries_matched ?? "—"} of{" "}
                           {receipt.entries_cited ?? "—"} entries matched
                         </div>
                         {receipt.outcome === "delivery_unknown" && reconciledClaims !== null ? (
-                          <div className="mt-1 text-[11.5px]">
+                          <div className="mt-1 text-[13px]">
                             <ReconcileNote
                               claims={reconciledClaims}
                               claim={claim}
@@ -467,34 +500,34 @@ export function SignOffModal({
                   })}
 
               {!noAnswer && receipts.length === 0 ? (
-                <p className="py-2.5 text-[12px] text-ink-3">
+                <p className="m-0 py-3 text-[14px] text-ink-3">
                   The server verified the code but returned 0 receipts. Reconcile standing claims.
                 </p>
               ) : null}
 
               {hasUnknown || receipts.length === 0 || reconcile.data !== null ? (
-                <div className="mt-3 flex flex-wrap items-center gap-2">
+                <div className="mt-3.5 flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     disabled={reconcile.status === "loading"}
                     onClick={runReconcile}
-                    className="h-[32px] cursor-pointer rounded-[7px] border-0 bg-btn-secondary px-3 text-[12px] text-ink hover:bg-btn-secondary-hover disabled:cursor-not-allowed disabled:opacity-50"
+                    className="h-9 cursor-pointer rounded-[8px] border-0 bg-btn-secondary px-3.5 text-[14px] text-ink hover:bg-btn-secondary-hover disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     {reconcile.status === "loading" ? "Reconciling…" : "Reconcile standing claims"}
                   </button>
                   <button
                     type="button"
                     onClick={onOpenClaims}
-                    className="h-[32px] cursor-pointer rounded-[7px] border-0 bg-transparent px-2.5 text-[12px] text-ink-3 hover:bg-selected hover:text-ink"
+                    className="h-9 cursor-pointer rounded-[8px] border-0 bg-transparent px-3 text-[14px] text-ink-3 hover:bg-selected hover:text-ink"
                   >
                     Open standing claims
                   </button>
                   {reconcile.status === "error" ? (
-                    <span role="alert" className="w-full text-[11.5px] text-bad">
+                    <span role="alert" className="w-full text-[13px] text-bad">
                       Reconcile failed: {reconcile.error}
                     </span>
                   ) : reconcile.data ? (
-                    <span className="w-full text-[11.5px] text-ink-3">
+                    <span className="w-full text-[13px] text-ink-3">
                       Cortea lists {reconcile.data.claims.length} standing claim
                       {reconcile.data.claims.length === 1 ? "" : "s"} · fetched{" "}
                       <span className="font-mono tabular-nums">{formatClockSeconds(reconcile.data.fetched_at)}</span>
@@ -508,19 +541,19 @@ export function SignOffModal({
           {error ? (
             <p
               role="alert"
-              className="mt-3 mb-0 rounded-[7px] bg-bad-banner px-3 py-2 text-[11.5px] text-bad-strong"
+              className="mt-3.5 mb-0 rounded-[8px] bg-bad-banner px-3 py-2.5 text-[14px] text-bad-strong"
             >
               {error}
             </p>
           ) : null}
         </div>
 
-        <footer className="flex shrink-0 items-center justify-end gap-2 px-5 pt-2.5 pb-4">
+        <footer className="flex shrink-0 items-center justify-end gap-2 px-6 pt-3.5 pb-[18px]">
           <button
             type="button"
             disabled={busy}
             onClick={onClose}
-            className="h-[34px] cursor-pointer rounded-[7px] border-0 bg-btn-secondary px-3.5 text-[12.5px] text-ink hover:bg-btn-secondary-hover disabled:cursor-not-allowed disabled:opacity-40"
+            className="h-10 cursor-pointer rounded-[8px] border-0 bg-btn-secondary px-3.5 text-[14.5px] text-ink hover:bg-btn-secondary-hover disabled:cursor-not-allowed disabled:opacity-40"
           >
             {step === "receipts" ? "Done" : "Cancel"}
           </button>
@@ -529,10 +562,10 @@ export function SignOffModal({
             <button
               type="submit"
               form="signoff-review"
-              disabled={busy || passphrase.trim().length === 0}
-              className="h-[34px] cursor-pointer rounded-[7px] border-0 bg-rose-ink px-3.5 text-[12.5px] font-medium text-on-rose transition-opacity hover:bg-rose-ink/90 disabled:cursor-not-allowed disabled:opacity-40"
+              disabled={busy || (HOSTED_WORKBENCH ? dataset !== "final" : passphrase.trim().length === 0)}
+              className="h-10 cursor-pointer rounded-[8px] border-0 bg-rose-ink px-[18px] text-[14.5px] font-medium whitespace-nowrap text-on-rose transition-opacity hover:bg-rose-ink/90 disabled:cursor-not-allowed disabled:opacity-40"
             >
-              {busy ? "Sending code…" : "Send code"}
+              {busy ? "Sending code…" : HOSTED_WORKBENCH ? "Send SMS for this batch" : "Send code"}
             </button>
           ) : null}
 
@@ -541,9 +574,9 @@ export function SignOffModal({
               type="submit"
               form="signoff-otp"
               disabled={busy || code.length !== OTP_LENGTH || expired}
-              className="h-[34px] cursor-pointer rounded-[7px] border-0 bg-rose-ink px-3.5 text-[12.5px] font-medium text-on-rose transition-opacity hover:bg-rose-ink/90 disabled:cursor-not-allowed disabled:opacity-40"
+              className="h-10 cursor-pointer rounded-[8px] border-0 bg-rose-ink px-[18px] text-[14.5px] font-medium whitespace-nowrap text-on-rose transition-opacity hover:bg-rose-ink/90 disabled:cursor-not-allowed disabled:opacity-40"
             >
-              {busy ? "Sending…" : "Confirm and send"}
+              {busy ? "Sending…" : HOSTED_WORKBENCH ? "Verify and send" : "Confirm and send"}
             </button>
           ) : null}
         </footer>

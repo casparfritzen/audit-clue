@@ -173,7 +173,7 @@ export function VerifySms() {
           }}>Retry</button>
         </div>
       )}
-      {verified && <p role="status" className="m-0 text-[12px] font-medium text-good">Live SMS code verified.</p>}
+      {verified && <p role="status" className="m-0 text-[12px] font-medium text-ok">Live SMS code verified.</p>}
       {availability === "available" && !verified && (challenge && !expired ? (
         <form className="grid gap-1.5" onSubmit={verify}>
           <p className="m-0 text-[12px] text-ink-3">

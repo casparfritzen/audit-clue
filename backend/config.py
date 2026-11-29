@@ -96,9 +96,10 @@ def cortea_token_configured() -> bool:
 
 
 def reading_live_enabled() -> bool:
-    """Live Gemini reading runs only with a key present and `READING_LIVE_GEMINI` not false."""
-    has_key = bool(os.environ.get("GEMINI_API_KEY", "").strip() or os.environ.get("GOOGLE_API_KEY", "").strip())
-    return has_key and _env_flag("READING_LIVE_GEMINI", True)
+    """Allow live evidence reads only with explicit repo Vertex configuration."""
+    from evals.repo_vertex import repo_vertex_configured
+
+    return repo_vertex_configured() and _env_flag("READING_LIVE_GEMINI", True)
 
 
 def operator_passphrase() -> str:

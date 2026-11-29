@@ -67,8 +67,15 @@ final class WorkbenchStore {
     private(set) var leads: Loadable<LeadsResponse> = .loading(previous: nil)
     private(set) var selectedLeadID: String?
     private(set) var detail: Loadable<LeadDetail> = .idle
-    private(set) var pendingPull: String?
-    private(set) var pullNotice: PullNotice?
+    private struct PullScope: Hashable {
+        let origin: String
+        let dataset: DatasetKey
+    }
+    private var activePullScope: PullScope { PullScope(origin: backendURL, dataset: dataset) }
+    private var pullNotices: [PullScope: PullNotice] = [:]
+    private var inFlightPulls: [PullScope: String] = [:]
+    var pendingPull: String? { inFlightPulls[activePullScope] }
+    var pullNotice: PullNotice? { pullNotices[activePullScope] }
     private(set) var localNotice: LocalNotice?
     private(set) var readingUI: ReadingUI = .idle
     private(set) var claims = ClaimsSnapshot()
@@ -81,6 +88,7 @@ final class WorkbenchStore {
     /// Cache of ClickHouse entry lookups keyed by `dataset:entry_number`.
     var entryCache: [String: EntryLookupResponse] = [:]
 
+    @ObservationIgnored private var sessionEnded = false
     @ObservationIgnored private var epoch = 0
     @ObservationIgnored private var indexEpoch = -1
     @ObservationIgnored private var healthTask: Task<Void, Never>?
@@ -132,11 +140,11 @@ final class WorkbenchStore {
         return known.isEmpty ? Config.datasets : known
     }
 
-    /// True when the server blocks live Final PBC pulls.
-    var pbcLocked: Bool { dataset == .final && liveHealth?.locks.finalPbc == true }
+    /// The mobile Final case is read-only, including while health is stale.
+    var pbcLocked: Bool { dataset == .final }
 
-    /// True when the server blocks Final accusations.
-    var accuseLocked: Bool { dataset == .final && liveHealth?.locks.finalAccuse == true }
+    /// Drafts and submissions are always locked for the Final case on mobile.
+    var accuseLocked: Bool { dataset == .final }
 
     /// Boot calls with their paths, for the offline panel.
     var bootCalls: [(path: String, failed: Bool, loading: Bool, settled: Bool, error: String?, hasValue: Bool)] {
@@ -156,7 +164,7 @@ final class WorkbenchStore {
 
     /// Loads health and the default dataset, then polls health every 60 s.
     func start() {
-        guard healthTask == nil else { return }
+        guard !sessionEnded, healthTask == nil else { return }
         reloadEverything()
         healthTask = Task { [weak self] in
             while !Task.isCancelled {
@@ -173,10 +181,27 @@ final class WorkbenchStore {
         healthTask = nil
     }
 
+    /// Invalidates queued and in-flight work when the Google account leaves this workbench.
+    /// An already-dispatched metered request runs to its answer without scheduling more reads.
+    func endSession() {
+        stop()
+        sessionEnded = true
+        epoch += 1
+        noticeTask?.cancel()
+        selectedLeadID = nil
+        detail = .idle
+        overview = .idle
+        leads = .idle
+        health = .idle
+        pullNotices = [:]
+        inFlightPulls = [:]
+        resetDatasetState()
+    }
+
     /// Changes the backend origin, persists it, and reloads everything from the new server.
     func updateBackendURL(_ url: String) {
         let trimmed = url.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
+        guard !sessionEnded, !trimmed.isEmpty else { return }
         defaults.set(trimmed, forKey: Config.backendURLDefaultsKey)
         backendURL = trimmed
         client = APIClient(baseURL: trimmed)
@@ -190,6 +215,7 @@ final class WorkbenchStore {
         reloadEverything()
     }
 
+    /// Starts health and dataset reads for the current backend.
     private func reloadEverything() {
         let currentEpoch = epoch
         let ds = dataset
@@ -197,8 +223,10 @@ final class WorkbenchStore {
         Task { await loadDataset(ds, epoch: currentEpoch) }
     }
 
+    /// Clears readings, claims and search caches when their dataset context changes.
     private func resetDatasetState() {
         readingUI = .idle
+        localNotice = nil
         claims = ClaimsSnapshot()
         entryIndex = EntryIndexState()
         leadClaims = [:]
@@ -210,6 +238,7 @@ final class WorkbenchStore {
 
     // MARK: Loading
 
+    /// Updates the entry index, reading, claims and matching queue row from a scheme detail response.
     private func ingest(_ lead: LeadDetail) {
         entryIndex.byLead[lead.leadId] = lead.entries.map(\.entryNumber)
         leadClaims[lead.leadId] = lead.claims
@@ -231,15 +260,22 @@ final class WorkbenchStore {
 
     /// Refreshes `/api/health`, keeping the last value visible.
     func loadHealth() async {
+        guard !sessionEnded else { return }
+        let origin = backendURL
         health = health.reloading()
         do {
-            health = .loaded(try await client.health())
+            let response = try await client.health()
+            guard !sessionEnded, backendURL == origin else { return }
+            health = .loaded(response)
         } catch {
+            guard !sessionEnded, backendURL == origin else { return }
             health = .failure(error, previous: health.value)
         }
     }
 
+    /// Indexes a returned scheme and updates the detail pane if that scheme is still selected.
     private func loadLead(_ ds: DatasetKey, leadId: String, epoch captured: Int, quiet: Bool) async {
+        guard !sessionEnded, epoch == captured else { return }
         func isActive() -> Bool { epoch == captured && selectedLeadID == leadId }
         if isActive() { detail = .loading(previous: quiet ? detail.value : nil) }
         do {
@@ -252,7 +288,9 @@ final class WorkbenchStore {
         }
     }
 
+    /// Loads usage and the scheme queue together, then prefetches held schemes for lane classification.
     private func loadDataset(_ ds: DatasetKey, epoch captured: Int) async {
+        guard !sessionEnded, epoch == captured else { return }
         overview = overview.reloading()
         leads = leads.reloading()
         let api = client
@@ -290,7 +328,7 @@ final class WorkbenchStore {
 
     /// Loads read-only details for held schemes so queue lanes classify correctly (0 PBC units).
     private func prefetch(_ ids: [String], ds: DatasetKey, epoch captured: Int) async {
-        guard !ids.isEmpty else { return }
+        guard !sessionEnded, epoch == captured, !ids.isEmpty else { return }
         let api = client
         await withTaskGroup(of: LeadDetail?.self) { group in
             var cursor = 0
@@ -302,7 +340,8 @@ final class WorkbenchStore {
             }
             for _ in 0..<min(Config.detailConcurrency, ids.count) { addNext() }
             for await fetched in group {
-                if let fetched, epoch == captured { ingest(fetched) }
+                guard epoch == captured else { group.cancelAll(); return }
+                if let fetched { ingest(fetched) }
                 addNext()
             }
         }
@@ -315,6 +354,7 @@ final class WorkbenchStore {
         do { return .success(try await operation()) } catch { return .failure(error) }
     }
 
+    /// Compares claim snapshot times when both can be parsed and otherwise accepts the incoming snapshot.
     private func isNewer(_ candidate: String?, than current: String?) -> Bool {
         guard let candidate, let current,
               let a = Format.parseISO(candidate), let b = Format.parseISO(current) else { return true }
@@ -325,10 +365,11 @@ final class WorkbenchStore {
 
     /// Selects a scheme and loads its investigation bundle.
     func selectLead(_ leadId: String) {
+        guard !sessionEnded else { return }
         selectedLeadID = leadId
         readingUI = .idle
         // A plain result notice belongs to its scheme. A reconcile notice stays until dismissed.
-        if pullNotice?.needsReconcile != true { pullNotice = nil }
+        if pullNotice?.needsReconcile != true { pullNotices[activePullScope] = nil }
         let captured = epoch
         let ds = dataset
         Task { await loadLead(ds, leadId: leadId, epoch: captured, quiet: false) }
@@ -336,7 +377,7 @@ final class WorkbenchStore {
 
     /// Switches dataset. Bumps the epoch first so in-flight answers for the old dataset drop.
     func switchDataset(_ next: DatasetKey) {
-        guard next != dataset else { return }
+        guard !sessionEnded, next != dataset else { return }
         epoch += 1
         dataset = next
         selectedLeadID = nil
@@ -363,11 +404,20 @@ final class WorkbenchStore {
     func refreshOverview() {
         let captured = epoch
         let ds = dataset
-        Task { await loadDataset(ds, epoch: captured) }
+        let scope = activePullScope
+        let notice = pullNotice
+        Task {
+            await loadDataset(ds, epoch: captured)
+            if epoch == captured, !overview.isError, overview.value?.usage?.meteredUnits != nil,
+               notice?.needsReconcile == true, pullNotices[scope] == notice {
+                pullNotices[scope] = nil
+            }
+        }
     }
 
     /// Fetches live standing claims from `GET /accusations`.
     func refreshClaims() async {
+        guard !sessionEnded else { return }
         let captured = epoch
         let ds = dataset
         claims.status = .loading
@@ -381,7 +431,9 @@ final class WorkbenchStore {
         }
     }
 
+    /// Reads held Practice documents and merges the result while its original dataset is still active.
     private func runReading(_ ds: DatasetKey, leadId: String, epoch captured: Int, force: Bool) async {
+        guard epoch == captured, ds == .practice else { return }
         func isActive() -> Bool { epoch == captured && selectedLeadID == leadId }
         if isActive() { readingUI = .loading }
         do {
@@ -395,6 +447,7 @@ final class WorkbenchStore {
                 if isActive() { detail = .loaded(merged) }
             } else if isActive(), var current = detail.value {
                 current.reading = reading
+                ingest(current)
                 detail = .loaded(current)
             }
             if isActive() { readingUI = .idle }
@@ -406,7 +459,7 @@ final class WorkbenchStore {
 
     /// Runs or re-runs the Gemini reading for the selected scheme. Costs 0 PBC units.
     func runReading(force: Bool) {
-        guard let leadId = selectedLeadID else { return }
+        guard dataset == .practice, let leadId = selectedLeadID else { return }
         let captured = epoch
         let ds = dataset
         Task { await runReading(ds, leadId: leadId, epoch: captured, force: force) }
@@ -415,16 +468,23 @@ final class WorkbenchStore {
     /// Pulls or replays PBC documents for exactly one Entry number of the selected scheme,
     /// then starts the reading when new documents arrived or no reading exists.
     func pullEntry(_ entryNumber: String) {
-        guard let leadId = selectedLeadID, pendingPull == nil else { return }
+        guard !pbcLocked, pendingPull == nil, let lead,
+              lead.entries.contains(where: { $0.entryNumber == entryNumber }) else { return }
+        let leadId = lead.leadId
         let captured = epoch
         let ds = dataset
-        pendingPull = entryNumber
-        pullNotice = nil
+        let scope = activePullScope
+        let api = client
+        guard pullNotices[scope]?.needsReconcile != true else { return }
+        inFlightPulls[scope] = entryNumber
+        pullNotices[scope] = nil
         Task {
-            defer { pendingPull = nil }
+            defer { inFlightPulls[scope] = nil }
+            guard epoch == captured else { return }
             do throws(APIError) {
-                let response = try await client.requestPbc(ds, body: PbcRequestBody(leadId: leadId, transactionId: entryNumber))
-                pullNotice = Self.notice(from: response)
+                let response = try await api.requestPbc(ds, body: PbcRequestBody(leadId: leadId, transactionId: entryNumber))
+                guard !sessionEnded else { return }
+                pullNotices[scope] = Self.notice(from: response)
                 guard epoch == captured else { return }
                 if var current = overview.value {
                     current.usage = response.usage
@@ -437,14 +497,17 @@ final class WorkbenchStore {
                     await runReading(ds, leadId: leadId, epoch: captured, force: false)
                 }
             } catch {
-                pullNotice = Self.notice(from: error, entryNumber: entryNumber)
+                guard !sessionEnded else { return }
+                pullNotices[scope] = Self.notice(from: error, entryNumber: entryNumber)
             }
         }
     }
 
     /// Dismisses the pull notice, or the local notice when no pull notice is shown.
     func dismissNotice() {
-        if pullNotice != nil { pullNotice = nil } else { localNotice = nil }
+        if let pullNotice {
+            if pullNotice.needsReconcile { refreshOverview() } else { pullNotices[activePullScope] = nil }
+        } else { localNotice = nil }
     }
 
     /// Shows a short local notice that hides itself after a few seconds.
@@ -471,6 +534,7 @@ final class WorkbenchStore {
         entryIndex.total = pending.count
         let api = client
         Task {
+            guard !sessionEnded, epoch == captured else { return }
             await withTaskGroup(of: (String, LeadDetail?).self) { group in
                 var cursor = 0
                 func addNext() {

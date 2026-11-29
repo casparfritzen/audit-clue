@@ -1,5 +1,5 @@
 /**
- * Compact case proof header (Audit Clue Workbench v7): contrasts muted ledger-only names against
+ * Compact case proof header (Audit Clue Workbench v8 case line): contrasts muted ledger-only names against
  * the proven actor from held documents, surfaces blocked status, counterparty exposure,
  * an expandable detector signals drawer, and any cleared-lookalike explanation banner.
  */
@@ -24,7 +24,7 @@ function unattributedLabel(lead: LeadDetail, readingUi: ReadingUi): string {
   return "No active actor proven";
 }
 
-/** Renders the v7 proof bar, expandable signals panel, and optional cleared-reason strip. */
+/** Renders the case line, expandable signals panel, and optional cleared-reason strip. */
 export function CaseHeader({ lead, readingUi, blockingCount }: CaseHeaderProps) {
   const [signalsOpen, setSignalsOpen] = useState(false);
 
@@ -84,7 +84,7 @@ export function CaseHeader({ lead, readingUi, blockingCount }: CaseHeaderProps) 
           aria-expanded={signalsOpen}
           disabled={signalCount === 0}
           onClick={() => setSignalsOpen((open) => !open)}
-          className="flex shrink-0 cursor-pointer items-center gap-1 border-none bg-transparent p-0 text-[12px] whitespace-nowrap text-ink underline decoration-ink-faint underline-offset-[3px] disabled:cursor-default disabled:text-ink-4 disabled:no-underline"
+          className="flex shrink-0 cursor-pointer items-center gap-1 border-none bg-transparent p-0 text-[12px] whitespace-nowrap text-ink underline decoration-line-dashed underline-offset-[3px] disabled:cursor-default disabled:text-ink-4 disabled:no-underline"
         >
           <span>
             {signalCount} {signalCount === 1 ? "signal" : "signals"}

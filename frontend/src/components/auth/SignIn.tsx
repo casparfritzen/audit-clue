@@ -49,7 +49,7 @@ const copy = {
 const signInNotices = {
   "unauthorized-account": {
     title: "That account isn't approved",
-    message: "Switch to an approved Google account or ask your engagement admin for access.",
+    message: "This account can't open this workspace. Switch to your firm account, or ask your engagement admin for access.",
   },
   cancelled: { title: "Google sign-in was cancelled", message: "Choose Continue with Google to try again." },
   failed: { title: "Google sign-in could not finish", message: "Try again to start a new sign-in session." },
@@ -59,7 +59,7 @@ const signInNotices = {
 export function SignIn({ state, theme, onToggleTheme, onSignIn, onRetry }: SignInProps) {
   const mode = getSessionMode();
   const description = copy[mode];
-  const themeLabel = theme === "dark" ? "Switch to light theme" : "Switch to dark theme";
+  const themeLabel = theme === "dark" ? "Light mode" : "Dark mode";
   const checking = state.status === "loading";
   const signingIn = state.status === "signing-in";
   const signingOut = state.status === "signing-out";
@@ -86,7 +86,7 @@ export function SignIn({ state, theme, onToggleTheme, onSignIn, onRetry }: SignI
 
   return (
     <main className="acw-sign-in" aria-labelledby="acw-sign-in-title">
-      <button type="button" className="acw-sign-in-theme" aria-label={themeLabel} title={themeLabel} onClick={onToggleTheme}>
+      <button type="button" className="acw-sign-in-theme" aria-label={themeLabel} aria-keyshortcuts="d" title={`${themeLabel} (d)`} onClick={onToggleTheme}>
         {theme === "dark" ? <Sun size={15} /> : <Moon size={15} />}
       </button>
       <div className="acw-sign-in-content">

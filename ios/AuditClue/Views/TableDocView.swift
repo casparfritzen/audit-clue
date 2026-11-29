@@ -24,9 +24,9 @@ struct TableDocView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(Array(meta.enumerated()), id: \.offset) { _, pair in
                         HStack(alignment: .firstTextBaseline, spacing: 10) {
-                            Text(verbatim: pair.key).font(.system(size: size(13))).foregroundStyle(Theme.ink3)
+                            Text(verbatim: pair.key).font(Theme.ui(size(13))).foregroundStyle(Theme.ink3)
                                 .frame(width: 120 * zoom, alignment: .leading)
-                            Text(verbatim: pair.value).font(.system(size: size(13))).foregroundStyle(Theme.ink)
+                            Text(verbatim: pair.value).font(Theme.ui(size(13))).foregroundStyle(Theme.ink)
                         }
                     }
                 }
@@ -36,7 +36,7 @@ struct TableDocView: View {
                        detail: "The server capped this file at \(view.rows.count) rows. Rows below the cap are not shown.")
             }
             if view.rows.isEmpty {
-                Text("The file has a header and 0 rows.").font(.system(size: 14)).foregroundStyle(Theme.ink3)
+                Text("The file has a header and 0 rows.").font(Theme.ui(14)).foregroundStyle(Theme.ink3)
             } else if DocHelpers.isChangeHistory(view) {
                 changeHistory
             } else if view.columns.count <= 4 {
@@ -60,6 +60,7 @@ struct TableDocView: View {
         return Rectangle().fill(matches.isEmpty ? Color.clear : Theme.roseInk).frame(width: active ? 4 : 3)
     }
 
+    /// Uses the first matching quote as the row’s scroll target.
     private func anchor(_ matches: [Int], fallback: String) -> String {
         matches.first.map { "quote-\($0)" } ?? fallback
     }
@@ -77,50 +78,52 @@ struct TableDocView: View {
                 let isActor = lead.namedActor.map { $0.name == person.name } ?? false
                 let diff = DocHelpers.inlineDiff(cell(row, old), cell(row, new))
                 let recordText = cell(row, record)
-                VStack(alignment: .leading, spacing: 5) {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(verbatim: cell(row, at)).font(Theme.mono(size(12))).foregroundStyle(Theme.ink3)
-                        Spacer(minLength: 4)
-                        Text(verbatim: "#\(index + 1)").font(Theme.mono(12)).foregroundStyle(Theme.ink3)
-                    }
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                let timestamp = cell(row, at)
+                let date = timestamp.split(whereSeparator: { $0 == " " || $0 == "T" }).first.map(String.init) ?? timestamp
+                let previousDate = index == 0 ? nil : cell(view.rows[index - 1], at).split(whereSeparator: { $0 == " " || $0 == "T" }).first.map(String.init)
+                if previousDate != date {
+                    Text(verbatim: date).font(Theme.ui(size(13), weight: .semibold))
+                        .foregroundStyle(Theme.ink2).padding(.vertical, 8)
+                }
+                HStack(alignment: .top, spacing: 7) {
+                    Text(verbatim: String(timestamp.dropFirst(date.count).dropFirst().prefix(5)))
+                        .font(Theme.mono(size(12))).foregroundStyle(Theme.mute)
+                    VStack(spacing: 0) {
+                        Circle().fill(isActor ? Theme.roseInk : Theme.paper)
+                            .overlay(Circle().strokeBorder(isActor ? Theme.roseInk : Theme.cardBorder))
+                            .frame(width: 9, height: 9)
+                        Rectangle().fill(Theme.cardBorder).frame(width: 1)
+                    }.padding(.top, 4)
+                    VStack(alignment: .leading, spacing: 5) {
                         HighlightedText.make(person.name, quotes: quotes, activeQuoteIndex: activeQuoteIndex)
-                            .font(.system(size: size(14), weight: .semibold)).foregroundStyle(Theme.ink)
-                        if !person.id.isEmpty {
-                            Text(verbatim: "#\(person.id)").font(Theme.mono(size(12))).foregroundStyle(Theme.ink2)
-                        }
+                            .font(Theme.ui(size(14), weight: .semibold))
+                        if !person.id.isEmpty { Text(verbatim: "#\(person.id)").font(Theme.mono(size(12))).foregroundStyle(Theme.ink2) }
                         if isActor {
                             Text(store.dataset == .final ? "Named actor" : "Proven actor")
-                                .font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.roseInk)
-                                .padding(.horizontal, 5).padding(.vertical, 1)
-                                .background(Theme.roseRow, in: RoundedRectangle(cornerRadius: 4))
+                                .font(Theme.ui(12, weight: .medium)).foregroundStyle(Theme.roseInk)
+                                .padding(.horizontal, 7).padding(.vertical, 2).background(Theme.roseRow, in: Capsule())
                         }
-                    }
-                    HStack(spacing: 4) {
                         if entryNumbers.contains(recordText) {
                             Button(recordText) { ui.jumpToEntry(recordText, lead: lead, dataset: store.dataset) }
-                                .font(Theme.mono(size(12), weight: .medium))
-                                .foregroundStyle(Theme.roseInk)
-                        } else {
+                                .font(Theme.mono(size(12), weight: .medium)).foregroundStyle(Theme.roseInk).frame(minHeight: 44)
+                        } else if !recordText.isEmpty {
                             Text(verbatim: recordText).font(Theme.mono(size(12))).foregroundStyle(Theme.ink2)
                         }
-                        Text(verbatim: "· \(cell(row, field))").font(.system(size: size(13))).foregroundStyle(Theme.ink2)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(verbatim: cell(row, field)).font(Theme.ui(size(13))).foregroundStyle(Theme.ink2)
+                            diffText(diff).font(Theme.mono(size(13))).fixedSize(horizontal: false, vertical: true)
+                        }.padding(8).frame(maxWidth: .infinity, alignment: .leading)
+                            .background(matches.isEmpty ? Theme.paper : Theme.roseRow, in: RoundedRectangle(cornerRadius: 8))
+                            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(matches.isEmpty ? Theme.cardBorder : Theme.roseInk))
                     }
-                    diffText(diff)
-                        .font(Theme.mono(size(13)))
-                        .fixedSize(horizontal: false, vertical: true)
                 }
-                .padding(.vertical, 10)
-                .padding(.leading, 12)
-                .padding(.trailing, 4)
-                .background(matches.isEmpty ? Color.clear : Theme.roseRow)
-                .overlay(alignment: .leading) { accent(matches) }
+                .padding(.vertical, 5)
                 .id(anchor(matches, fallback: "row-\(index)"))
-                Divider()
             }
         }
     }
 
+    /// Shows the shared context around a field change and marks the removed and added text.
     private func diffText(_ diff: InlineDiff) -> Text {
         var removed = AttributedString(diff.removed.isEmpty ? "∅" : diff.removed)
         removed.strikethroughStyle = .single
@@ -141,9 +144,9 @@ struct TableDocView: View {
     private var grid: some View {
         Grid(alignment: .topLeading, horizontalSpacing: 10, verticalSpacing: 0) {
             GridRow {
-                Text("#").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.ink3)
+                Text("#").font(Theme.ui(12, weight: .semibold)).foregroundStyle(Theme.ink3)
                 ForEach(Array(view.columns.enumerated()), id: \.offset) { _, name in
-                    Text(verbatim: name).font(.system(size: size(12), weight: .semibold)).foregroundStyle(Theme.ink3)
+                    Text(verbatim: name).font(Theme.ui(size(12), weight: .semibold)).foregroundStyle(Theme.ink3)
                 }
             }
             .padding(.vertical, 6)
@@ -154,7 +157,7 @@ struct TableDocView: View {
                     Text("\(index + 1)").font(Theme.mono(12)).foregroundStyle(Theme.ink3)
                     ForEach(Array(view.columns.indices), id: \.self) { columnIndex in
                         HighlightedText.make(cell(row, columnIndex), quotes: quotes, activeQuoteIndex: activeQuoteIndex)
-                            .font(.system(size: size(13))).foregroundStyle(Theme.ink)
+                            .font(Theme.ui(size(13))).foregroundStyle(Theme.ink)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -175,15 +178,15 @@ struct TableDocView: View {
             ForEach(Array(view.rows.enumerated()), id: \.offset) { index, row in
                 let matches = Highlight.rowMatches(row, quotes: quotes)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Row \(index + 1)").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.ink3)
+                    Text("Row \(index + 1)").font(Theme.ui(12, weight: .semibold)).foregroundStyle(Theme.ink3)
                     ForEach(Array(view.columns.enumerated()), id: \.offset) { columnIndex, name in
                         let value = cell(row, columnIndex)
                         if !value.isEmpty {
                             HStack(alignment: .firstTextBaseline, spacing: 10) {
-                                Text(verbatim: name).font(.system(size: size(12))).foregroundStyle(Theme.ink3)
+                                Text(verbatim: name).font(Theme.ui(size(12))).foregroundStyle(Theme.ink3)
                                     .frame(width: 110 * zoom, alignment: .leading)
                                 HighlightedText.make(value, quotes: quotes, activeQuoteIndex: activeQuoteIndex)
-                                    .font(.system(size: size(13))).foregroundStyle(Theme.ink)
+                                    .font(Theme.ui(size(13))).foregroundStyle(Theme.ink)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                             }
                         }

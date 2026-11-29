@@ -22,6 +22,14 @@ export function formatCount(value: number | null | undefined): string {
   return typeof value === "number" && Number.isFinite(value) ? COUNT.format(value) : "—";
 }
 
+/**
+ * Count plus correctly pluralised noun, e.g. `plural(1, "entry", "entries")` → `1 entry`,
+ * `plural(3, "PBC unit")` → `3 PBC units`. Counts use thousands separators.
+ */
+export function plural(count: number, singular: string, pluralForm: string = `${singular}s`): string {
+  return `${formatCount(count)} ${count === 1 ? singular : pluralForm}`;
+}
+
 function parseIso(iso: string | null | undefined): Date | null {
   if (!iso) return null;
   const date = new Date(iso);

@@ -221,11 +221,12 @@ export function TableDocView({
 
       {showTimeline && timelineData ? (
         <div>
-          <div className="mb-3 flex flex-wrap items-center gap-1.5">
+          <div role="toolbar" aria-label="Change history filters" className="mb-3 flex flex-wrap items-center gap-2.5">
             <div className="flex h-[26px] overflow-hidden rounded-[6px] border border-line-strong text-[11.5px]">
               <button
                 type="button"
                 onClick={() => setActorFilter("all")}
+                aria-pressed={actorFilter === "all"}
                 className={`flex cursor-pointer items-center gap-1 border-none px-2 whitespace-nowrap transition-colors ${
                   actorFilter === "all" ? "bg-selected text-ink" : "bg-paper text-ink-3 hover:text-ink"
                 }`}
@@ -237,6 +238,7 @@ export function TableDocView({
                 <button
                   type="button"
                   onClick={() => setActorFilter("actor")}
+                  aria-pressed={actorFilter === "actor"}
                   className={`flex cursor-pointer items-center gap-1 border-l border-line-strong px-2 whitespace-nowrap transition-colors ${
                     actorFilter === "actor" ? "bg-selected text-ink" : "bg-paper text-ink-3 hover:text-ink"
                   }`}
@@ -254,7 +256,7 @@ export function TableDocView({
                 onChange={() => setShowLedger((prev) => !prev)}
                 className="m-0 h-[12px] w-[12px] accent-ink"
               />
-              Ledger
+              Ledger postings
             </label>
 
             <div className="ml-auto flex h-[26px] overflow-hidden rounded-[6px] border border-line-strong">

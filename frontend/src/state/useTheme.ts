@@ -19,12 +19,19 @@ export function useTheme() {
   const [theme, setTheme] = useState<Theme>(getTheme);
 
   useLayoutEffect(() => {
-    document.documentElement.dataset.theme = theme;
+    const root = document.documentElement;
+    // Swap every token in one frame: colour transitions would show both themes mid-switch.
+    root.dataset.themeSwitching = "";
+    root.dataset.theme = theme;
+    const frame = window.requestAnimationFrame(() =>
+      window.requestAnimationFrame(() => delete root.dataset.themeSwitching)
+    );
     try {
       window.localStorage.setItem(THEME_KEY, theme);
     } catch {
       // The theme still works if the browser has disabled storage.
     }
+    return () => window.cancelAnimationFrame(frame);
   }, [theme]);
 
   const toggleTheme = useCallback(() => setTheme((current) => current === "dark" ? "light" : "dark"), []);

@@ -43,12 +43,14 @@ from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any, Literal
 
+from google.genai import types
 from pydantic import BaseModel, Field
 
 APP_ROOT = Path(__file__).resolve().parent.parent
 if str(APP_ROOT) not in sys.path:
     sys.path.insert(0, str(APP_ROOT))
 
+from evals.repo_vertex import create_workbench_vertex_client  # noqa: E402
 from pbc_ai.accusation_gate import evaluate_accusation_gate  # noqa: E402
 
 # ---------------------------------------------------------------------------
@@ -894,7 +896,7 @@ def build_council_fixture_cases() -> list[dict[str, Any]]:
 # Gemini Multimodal Reader (SHA-256 Cache + Exponential Backoff + Fallback)
 # ---------------------------------------------------------------------------
 def _load_dotenv_if_needed() -> None:
-    """Load `.env` walking upward (clones and worktrees) without printing secrets."""
+    """Load credentials for the separate Stage B defense eval."""
     if os.environ.get("GEMINI_API_KEY"):
         return
     cur = APP_ROOT
@@ -985,6 +987,37 @@ def _log_genai_call(record: dict[str, Any]) -> None:
         fh.write(json.dumps(record, ensure_ascii=False) + "\n")
 
 
+def _vertex_response_schema() -> types.Schema:
+    """Declare the reader fields using Vertex's structured-output schema."""
+    properties = {
+        field: types.Schema(type=types.Type.STRING, nullable=True)
+        for field in (
+            "named_actor_name",
+            "named_actor_employee_id",
+            "named_actor_person_id",
+            "actor_active_role",
+            "secondary_actor_name",
+            "secondary_actor_employee_id",
+            "secondary_actor_person_id",
+        )
+    }
+    quote = types.Schema(
+        type=types.Type.OBJECT,
+        properties={
+            "document_id": types.Schema(type=types.Type.STRING),
+            "text": types.Schema(type=types.Type.STRING),
+            "supports": types.Schema(type=types.Type.STRING, enum=["actor", "scheme", "innocent"]),
+        },
+        required=["document_id", "text", "supports"],
+    )
+    properties.update(
+        is_innocent_or_policy_permitted=types.Schema(type=types.Type.BOOLEAN),
+        summary=types.Schema(type=types.Type.STRING),
+        quotes=types.Schema(type=types.Type.ARRAY, items=quote),
+    )
+    return types.Schema(type=types.Type.OBJECT, properties=properties, required=list(properties))
+
+
 def run_gemini_reading(
     *,
     model: str,
@@ -992,7 +1025,7 @@ def run_gemini_reading(
     docs: Sequence[dict[str, Any]],
     no_cache: bool = False,
 ) -> tuple[ModelReadingPayload, str, float, bool]:
-    """Call Gemini with SHA-256 disk cache, exponential backoff, and stable fallback."""
+    """Replay SHA-256 cached readings or call the repo Vertex client with fallback."""
     cache_key_src = json.dumps(
         {
             "doc_hashes": sorted(str(d.get("sha256") or "") for d in docs),
@@ -1014,11 +1047,6 @@ def run_gemini_reading(
             True,
         )
 
-    _load_dotenv_if_needed()
-    from google import genai
-    from google.genai import types
-
-    client = genai.Client()
     prompt_text = _build_reading_prompt(lead, docs)
     contents: list[Any] = [prompt_text]
     for d in docs:
@@ -1028,28 +1056,42 @@ def run_gemini_reading(
             contents.append(types.Part.from_bytes(data=bytes(raw_bytes), mime_type=mime))
 
     models_to_try = [model] if model == FALLBACK_MODEL else [model, FALLBACK_MODEL]
+    generation_config = types.GenerateContentConfig(
+        temperature=GEMINI_TEMPERATURE,
+        response_mime_type="application/json",
+        response_schema=_vertex_response_schema(),
+        http_options=types.HttpOptions(retry_options=types.HttpRetryOptions(attempts=1)),
+    )
     last_exc: Exception | None = None
     t0 = time.perf_counter()
 
-    for candidate_model in models_to_try:
-        for attempt in range(GEMINI_MAX_RETRIES):
-            try:
-                response = client.models.generate_content(
-                    model=candidate_model,
-                    contents=contents,
-                    config=types.GenerateContentConfig(
-                        temperature=GEMINI_TEMPERATURE,
-                        response_mime_type="application/json",
-                        response_schema=ModelReadingPayload,
-                    ),
-                )
+    with create_workbench_vertex_client() as client:
+        for candidate_model in models_to_try:
+            for attempt in range(GEMINI_MAX_RETRIES):
+                try:
+                    response = client.models.generate_content(
+                        model=candidate_model, contents=contents, config=generation_config
+                    )
+                    parsed = ModelReadingPayload.model_validate_json(response.text)
+                except Exception as exc:  # noqa: BLE001
+                    last_exc = exc
+                    msg = str(exc).lower()
+                    retryable = any(
+                        tok in msg for tok in ("429", "503", "overwhelmed", "unavailable", "resource_exhausted")
+                    )
+                    if retryable and attempt + 1 < GEMINI_MAX_RETRIES:
+                        time.sleep(GEMINI_BACKOFF_BASE_SECONDS * (2**attempt))
+                        continue
+                    break
+
+                model_version = response.model_version
+                used_model = model_version or candidate_model
                 latency_s = round(time.perf_counter() - t0, 3)
-                parsed = ModelReadingPayload.model_validate_json(response.text)
                 EVAL_CACHE_DIR.mkdir(parents=True, exist_ok=True)
                 cache_path.write_text(
                     json.dumps(
                         {
-                            "used_model": candidate_model,
+                            "used_model": used_model,
                             "latency_s": latency_s,
                             "prompt_version": PROMPT_VERSION,
                             "payload": parsed.model_dump(),
@@ -1063,7 +1105,8 @@ def run_gemini_reading(
                         "ts": datetime.now(timezone.utc).isoformat(),
                         "lead_id": lead.get("lead_id"),
                         "requested_model": model,
-                        "used_model": candidate_model,
+                        "used_model": used_model,
+                        "provider_model_version": model_version,
                         "prompt_version": PROMPT_VERSION,
                         "prompt_chars": len(prompt_text),
                         "latency_s": latency_s,
@@ -1071,16 +1114,9 @@ def run_gemini_reading(
                         "quote_count": len(parsed.quotes),
                     }
                 )
-                return parsed, candidate_model, latency_s, False
-            except Exception as exc:  # noqa: BLE001
-                last_exc = exc
-                msg = str(exc).lower()
-                if any(tok in msg for tok in ("429", "503", "overwhelmed", "unavailable", "resource_exhausted")):
-                    time.sleep(GEMINI_BACKOFF_BASE_SECONDS * (2**attempt))
-                    continue
-                break
+                return parsed, used_model, latency_s, False
 
-    raise RuntimeError(f"Gemini reading failed for {model}: {last_exc}")
+    raise RuntimeError(f"Gemini reading failed for {model} ({type(last_exc).__name__}).") from None
 
 
 # ---------------------------------------------------------------------------

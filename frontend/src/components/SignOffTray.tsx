@@ -4,7 +4,8 @@
  * of the latest server receipt batch, and launches the 2FA sign-off modal.
  */
 import { X } from "lucide-react";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import { getHostedBatchSignOffAvailability } from "../api/client";
 import { DATASET_LABELS, DRAFT_LIMITS, HOSTED_WORKBENCH } from "../config";
 import type { ReceiptBatch, TrayDraft } from "../state/useTray";
 import type { DatasetKey, ReceiptOutcome } from "../types/contract";
@@ -44,7 +45,7 @@ function summarizeBatch(batch: ReceiptBatch): string {
 
 function clampLeft(leftOffsetPx: number): number {
   if (typeof window === "undefined") return Math.max(8, leftOffsetPx);
-  return Math.max(8, Math.min(leftOffsetPx, Math.max(8, window.innerWidth - 448)));
+  return Math.max(10, Math.min(leftOffsetPx, Math.max(10, window.innerWidth - 450)));
 }
 
 /** Renders the floating left-anchored sign-off tray drawer. */
@@ -58,6 +59,23 @@ export function SignOffTray({
   onReview,
   onClose,
 }: SignOffTrayProps) {
+  const [hostedAvailable, setHostedAvailable] = useState(false);
+  useEffect(() => {
+    if (!HOSTED_WORKBENCH || dataset !== "final") return;
+    let mounted = true;
+    void getHostedBatchSignOffAvailability().then(
+      (available) => {
+        if (mounted) setHostedAvailable(available);
+      },
+      () => {
+        if (mounted) setHostedAvailable(false);
+      }
+    );
+    return () => {
+      mounted = false;
+    };
+  }, [dataset]);
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") onClose();
@@ -67,41 +85,44 @@ export function SignOffTray({
   }, [onClose]);
 
   const batchSummary = batch ? summarizeBatch(batch) : "";
-  const signoffDisabled = HOSTED_WORKBENCH || drafts.length === 0 || accuseLocked;
-  const signoffStatus = HOSTED_WORKBENCH ? "Submissions locked" :
-    accuseLocked ? "Accusations locked on Final" : "One SMS code signs the batch";
+  const signoffLocked = HOSTED_WORKBENCH ? dataset !== "final" || !hostedAvailable : accuseLocked;
+  const signoffDisabled = signoffLocked || drafts.length === 0;
+  const signoffStatus = signoffLocked
+    ? HOSTED_WORKBENCH ? "Submissions locked" : "Accusations locked on Final"
+    : HOSTED_WORKBENCH ? "Live SMS required to submit" : "One SMS code signs the batch";
 
   return (
-    <div className="fixed inset-0 z-50 bg-backdrop/25" onClick={onClose}>
+    <div className="fixed inset-0 z-50 bg-[var(--color-scrim-drawer,color-mix(in_srgb,var(--color-backdrop)_14%,transparent))]" onClick={onClose}>
       <aside
         role="dialog"
         aria-modal="true"
         aria-labelledby="signoff-tray-title"
         onClick={(event) => event.stopPropagation()}
         style={{ left: clampLeft(leftOffsetPx) }}
-        className="absolute top-2 bottom-2 flex w-[440px] max-w-[calc(100vw-16px)] flex-col overflow-hidden rounded-[10px] border border-line-strong bg-paper shadow-[16px_0_48px_rgb(0_0_0/0.3)]"
+        className="absolute top-2.5 bottom-2.5 flex w-[440px] max-w-[calc(100vw-20px)] flex-col overflow-hidden rounded-xl border border-line-strong bg-paper shadow-[16px_0_48px_var(--color-shadow-panel,rgb(0_0_0/0.18))]"
       >
-        <header className="flex h-[46px] shrink-0 items-center gap-2 border-b border-line pr-2.5 pl-4">
-          <h2 id="signoff-tray-title" className="text-[13.5px] font-medium whitespace-nowrap text-ink">
+        <header className="flex h-[58px] shrink-0 items-center gap-2.5 border-b border-line pr-3 pl-5">
+          <h2 id="signoff-tray-title" className="text-[15.5px] font-medium whitespace-nowrap text-ink">
             Sign-off tray
           </h2>
-          <span className="text-[11.5px] text-ink-muted">
+          <span className="min-w-0 truncate text-[13px] text-ink-muted">
             {DATASET_LABELS[dataset]} · {drafts.length} of {DRAFT_LIMITS.maxDrafts}
           </span>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="ml-auto grid h-[26px] w-[26px] cursor-pointer place-items-center rounded-[6px] border-0 bg-transparent text-ink-3 hover:bg-selected"
+            autoFocus
+            className="ml-auto grid size-[30px] shrink-0 cursor-pointer place-items-center rounded-[7px] border-0 bg-transparent text-ink-3 hover:bg-selected hover:text-ink"
           >
-            <X size={14} aria-hidden="true" />
+            <X size={16} aria-hidden="true" />
           </button>
         </header>
 
         <div className="min-h-0 flex-1 overflow-y-auto">
           {HOSTED_WORKBENCH && dataset === "final" && <VerifySms />}
           {drafts.length === 0 ? (
-            <p className="m-0 p-4 text-[12px] text-pretty text-ink-3">
+            <p className="m-0 p-5 text-[14px] text-pretty text-ink-3">
               Nothing queued. Open a scheme where the documents prove an actor, then use Draft accusation.
             </p>
           ) : (
@@ -110,26 +131,26 @@ export function SignOffTray({
               const docCount = item.draft.document_ids.length;
               const hasOverride = item.overridden.length > 0;
               return (
-                <div key={item.draftId} className="flex items-start gap-2.5 border-b border-line px-4 py-3">
+                <div key={item.draftId} className="flex items-start gap-3 border-b border-line px-5 py-4">
                   <span className="min-w-0 flex-1">
-                    <span className="block text-[12.5px] font-medium text-ink wrap-anywhere">
+                    <span className="block text-[14.5px] font-medium text-ink wrap-anywhere">
                       {item.draft.name}{" "}
-                      <span className="font-mono text-[11.5px] font-normal text-ink-3 tabular-nums">
+                      <span className="font-mono text-[13px] font-normal text-ink-3 tabular-nums">
                         #{item.draft.employee_id}
                       </span>
                     </span>
-                    <span className="mt-0.5 block text-[11.5px] text-ink-3 wrap-anywhere">{item.leadTitle}</span>
-                    <span className="mt-0.5 block text-[11.5px] text-ink-muted">
+                    <span className="mt-0.5 block text-[13.5px] text-ink-3 wrap-anywhere">{item.leadTitle}</span>
+                    <span className="mt-0.5 block text-[13px] text-ink-muted">
                       {entryCount} {entryCount === 1 ? "entry" : "entries"} · {docCount}{" "}
                       {docCount === 1 ? "document" : "documents"}
                     </span>
                     {hasOverride ? (
-                      <span className="mt-1 block text-[11.5px] text-bad">
+                      <span className="mt-1 block text-[13px] text-bad">
                         Overrides a failed check ({item.overridden.join(", ")})
                       </span>
                     ) : null}
                     {item.lastOutcome ? (
-                      <span className="mt-1 block text-[11.5px] text-warn">
+                      <span className="mt-1 block text-[13px] text-warn">
                         Last attempt: {RECEIPT_OUTCOME[item.lastOutcome].label.toLowerCase()}
                         {item.lastOutcome === "delivery_unknown" ? " — reconcile standing claims first" : ""}
                       </span>
@@ -139,7 +160,7 @@ export function SignOffTray({
                     type="button"
                     onClick={() => onRemove(item.draftId)}
                     aria-label={`Remove ${item.draft.name}`}
-                    className="h-[26px] shrink-0 cursor-pointer rounded-[6px] border-0 bg-line-faint px-2 text-[11.5px] text-ink hover:bg-btn-secondary-hover"
+                    className="h-[30px] shrink-0 cursor-pointer rounded-[7px] border-0 bg-line-faint px-2.5 text-[13.5px] text-ink hover:bg-tab-active"
                   >
                     Remove
                   </button>
@@ -149,24 +170,24 @@ export function SignOffTray({
           )}
 
           {batch !== null ? (
-            <p className="m-0 px-4 py-2.5 text-[11.5px] text-ink-3">
+            <p className="m-0 px-5 py-3.5 text-[13.5px] text-ink-3">
               Last receipts {formatClock(batch.receivedAt)}
               {batchSummary ? ` — ${batchSummary}` : ""}
             </p>
           ) : null}
         </div>
 
-        <footer className="flex shrink-0 items-center gap-2 border-t border-line px-4 py-3">
-          <span className={`text-[11.5px] ${accuseLocked ? "text-warn" : "text-ink-muted"}`}>
+        <footer className="flex shrink-0 items-center gap-2.5 border-t border-line px-5 py-3.5">
+          <span className={`min-w-0 text-[13px] text-balance ${signoffLocked ? "text-warn" : "text-ink-muted"}`}>
             {signoffStatus}
           </span>
           <button
             type="button"
             disabled={signoffDisabled}
             onClick={onReview}
-            className="ml-auto h-[32px] cursor-pointer rounded-[7px] border-0 bg-rose-ink px-3.5 text-[12.5px] font-medium whitespace-nowrap text-on-rose transition-opacity hover:bg-rose-ink/90 disabled:cursor-not-allowed disabled:opacity-35"
+            className="ml-auto h-[38px] shrink-0 cursor-pointer rounded-[8px] border-0 bg-rose-ink px-4 text-[14.5px] font-medium whitespace-nowrap text-on-rose transition-opacity hover:bg-rose-ink/90 disabled:cursor-not-allowed disabled:opacity-35"
           >
-            Review and send
+            {HOSTED_WORKBENCH ? "Review batch" : "Review and send"}
           </button>
         </footer>
       </aside>

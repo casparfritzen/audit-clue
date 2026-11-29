@@ -53,6 +53,10 @@ export interface PullNotice {
   unavailable: PbcUnavailable[];
   /** True when the operator must refresh `/overview` to reconcile the Cortea meter. */
   needsReconcile: boolean;
+  /** True while "Refresh usage" re-reads `/overview`. */
+  reconciling?: boolean;
+  /** Server-reported units used before the pull started, when `/overview` had loaded. */
+  unitsBefore?: number | null;
 }
 
 /** UI state of the reading request for the selected scheme. */
@@ -155,15 +159,20 @@ function noticeFromResponse(dataset: DatasetKey, leadId: string, response: PbcRe
   }
 }
 
-function noticeFromError(dataset: DatasetKey, leadId: string, entryNumber: string, err: unknown): PullNotice {
-  const base = { dataset, leadId, entryNumber, unavailable: [] as PbcUnavailable[] };
+function noticeFromError(
+  dataset: DatasetKey,
+  leadId: string,
+  entryNumber: string,
+  err: unknown,
+  unitsBefore: number | null
+): PullNotice {
+  const base = { dataset, leadId, entryNumber, unavailable: [] as PbcUnavailable[], unitsBefore };
   if (err instanceof DeliveryUnknownError) {
     return {
       ...base,
       tone: "warn",
-      title: "Delivery unknown — the pull got no answer",
-      detail:
-        "Cortea may have charged 1 unit. No document is shown because none was confirmed. Refresh /overview to read the real meter before you pull again.",
+      title: "No answer from Cortea.",
+      detail: "The request may have been charged. Refresh usage before retrying.",
       needsReconcile: true,
     };
   }
@@ -197,8 +206,8 @@ function noticeFromError(dataset: DatasetKey, leadId: string, entryNumber: strin
   return {
     ...base,
     tone: "bad",
-    title: "Pull failed",
-    detail: `${describeError(err)}. Refresh /overview to confirm the meter before you retry.`,
+    title: "Pull failed.",
+    detail: `${describeError(err)}. Refresh usage before retrying.`,
     needsReconcile: true,
   };
 }
@@ -230,6 +239,8 @@ export function useWorkbench() {
   const indexEpochRef = useRef(-1);
   const leadsRef = useRef(leads);
   leadsRef.current = leads;
+  const overviewRef = useRef(overview);
+  overviewRef.current = overview;
   const entryIndexRef = useRef(entryIndex);
   entryIndexRef.current = entryIndex;
 
@@ -375,10 +386,63 @@ export function useWorkbench() {
     if (selectedRef.current !== null) void loadLead(ds, selectedRef.current, epoch, true);
   }, [loadDataset, loadHealth, loadLead]);
 
-  /** Re-reads `/overview` only. Used to reconcile the Cortea meter after an unknown delivery. */
+  /** Re-reads `/overview` and the queue. */
   const refreshOverview = useCallback(() => {
     void loadDataset(datasetRef.current, epochRef.current);
   }, [loadDataset]);
+
+  /**
+   * "Refresh usage" on a delivery-unknown notice: re-reads `/overview` and reports the server
+   * meter in the same toast. It never infers whether the lost request was charged.
+   */
+  const refreshUsage = useCallback(async () => {
+    const epoch = epochRef.current;
+    const ds = datasetRef.current;
+    setPullNotice((prev) =>
+      prev !== null && prev.needsReconcile ? { ...prev, title: "Refreshing usage…", detail: "", reconciling: true } : prev
+    );
+    setOverview((prev) => loading(prev.data));
+    try {
+      const payload = await getOverview(ds);
+      if (epochRef.current !== epoch) return;
+      setOverview(ready(payload));
+      const units = payload.usage?.metered_units ?? null;
+      setPullNotice((prev) => {
+        if (prev === null || !prev.reconciling) return prev;
+        if (units === null) {
+          return {
+            ...prev,
+            reconciling: false,
+            title: "Usage unknown.",
+            detail: "The server did not report PBC usage. Try again before you pull.",
+          };
+        }
+        const before = prev.unitsBefore ?? null;
+        const change =
+          before === null
+            ? ""
+            : units === before
+              ? " No change since before the pull."
+              : ` ${units - before > 0 ? "Up" : "Down"} from ${before} before the pull.`;
+        return {
+          ...prev,
+          tone: "ok",
+          reconciling: false,
+          needsReconcile: false,
+          title: "Usage refreshed.",
+          detail: `${units} PBC unit${units === 1 ? "" : "s"} used.${change}`,
+        };
+      });
+    } catch (err) {
+      if (epochRef.current !== epoch) return;
+      setOverview((prev) => failed(describeError(err), prev.data));
+      setPullNotice((prev) =>
+        prev !== null && prev.reconciling
+          ? { ...prev, reconciling: false, title: "Usage refresh failed.", detail: `${describeError(err)}. Try again before you pull.` }
+          : prev
+      );
+    }
+  }, []);
 
   /** Fetches live standing claims from `GET /accusations`. */
   const refreshClaims = useCallback(async () => {
@@ -449,6 +513,7 @@ export function useWorkbench() {
       pendingPullRef.current = entryNumber;
       setPendingPull(entryNumber);
       setPullNotice(null);
+      const unitsBefore = overviewRef.current.data?.usage?.metered_units ?? null;
       try {
         const response = await requestPbc(ds, { lead_id: leadId, transaction_id: entryNumber });
         setPullNotice(noticeFromResponse(ds, leadId, response));
@@ -465,7 +530,7 @@ export function useWorkbench() {
           void runReadingFor(ds, leadId, epoch, false);
         }
       } catch (err) {
-        setPullNotice(noticeFromError(ds, leadId, entryNumber, err));
+        setPullNotice(noticeFromError(ds, leadId, entryNumber, err, unitsBefore));
       } finally {
         pendingPullRef.current = null;
         setPendingPull(null);
@@ -546,6 +611,7 @@ export function useWorkbench() {
     selectLead,
     refreshAll,
     refreshOverview,
+    refreshUsage,
     refreshClaims,
     runReading,
     pullEntry,

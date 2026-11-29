@@ -73,8 +73,8 @@ nonisolated enum LeadRules {
         let chip = chip(lead, leadClaims: leadClaims, standing: standing, inTray: inTray)
         if chip == .accused || chip == .correct || chip == .wrong { return .sent }
         if !DraftRules.failedBlockingChecks(reading).isEmpty { return .review }
-        if lead.namedActor != nil { return .ready }
-        return .docs
+        if inTray || (lead.namedActor != nil && DraftRules.evaluate(reading).eligible) { return .ready }
+        return lead.heldEntryCount > 0 || lead.namedActor != nil ? .review : .docs
     }
 
     /// Secondary caption under each scheme title.

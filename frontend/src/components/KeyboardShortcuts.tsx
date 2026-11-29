@@ -11,6 +11,7 @@ const SHORTCUTS = [
   ["f", "Widen or restore exhibit"],
   ["v", "Open Evidence"],
   ["d", "Switch theme"],
+  ["?", "Show shortcuts"],
   ["Esc", "Close the active panel"],
 ];
 
@@ -32,7 +33,7 @@ export function KeyboardShortcuts({ onClose }: { onClose: () => void }) {
         event.preventDefault();
         onClose();
       }}
-      className="m-auto w-[min(420px,calc(100%-32px))] rounded-xl border border-card-border bg-paper p-5 text-ink shadow-xl backdrop:bg-backdrop/40"
+      className="m-auto w-[min(420px,calc(100%-32px))] rounded-xl border border-card-border bg-paper p-5 text-ink shadow-[0_10px_30px_var(--color-shadow-pop)] backdrop:bg-backdrop/40"
     >
       <header className="mb-3 flex items-center justify-between gap-2">
         <h2 id="workbench-shortcuts-title" className="font-serif text-[25px]">Keyboard shortcuts</h2>

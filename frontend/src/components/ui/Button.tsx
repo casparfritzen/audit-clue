@@ -32,7 +32,7 @@ const SIZE: Record<Size, string> = {
   sm: "min-h-7 px-2 text-xs",
 };
 
-/** Renders a clean archival button with sharp hairline borders. */
+/** Renders a v8 button: 8px radius, hairline border, semantic theme colours. */
 export function Button({
   variant = "secondary",
   size = "md",
@@ -49,7 +49,7 @@ export function Button({
       type={type}
       disabled={disabled || busy}
       aria-busy={busy}
-      className={`inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-[3px] border font-medium whitespace-nowrap transition-colors disabled:cursor-not-allowed ${VARIANT[variant]} ${SIZE[size]} ${className}`}
+      className={`inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-[8px] border font-medium whitespace-nowrap transition-colors disabled:cursor-not-allowed ${VARIANT[variant]} ${SIZE[size]} ${className}`}
       {...rest}
     >
       {busy ? (

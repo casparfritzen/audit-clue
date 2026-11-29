@@ -11,16 +11,18 @@ import SwiftUI
 struct DraftComposerView: View {
     @Environment(WorkbenchStore.self) private var store
     @Environment(TrayStore.self) private var tray
+    @Environment(EvidenceWorkspace.self) private var workspace
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
-            if let lead = store.lead, let reading = lead.reading, let actor = reading.namedActor {
+            if !workspace.isImported, !store.accuseLocked, let lead = store.lead, lead.state != .accused, lead.state != .lookalike,
+               let reading = lead.reading, DraftRules.evaluate(reading).eligible, let actor = reading.namedActor {
                 DraftForm(lead: lead, reading: reading, actor: actor,
                           existing: tray.draft(for: store.dataset, leadId: lead.leadId))
             } else {
                 StateMessage(title: "Draft unavailable",
-                             detail: "The reading names no actor for this scheme, so there is nothing to draft.")
+                             detail: store.accuseLocked ? "The Final case is read-only." : "A draft needs verified documentary evidence for the selected actor.")
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
                     }
@@ -33,6 +35,7 @@ struct DraftComposerView: View {
 private struct DraftForm: View {
     @Environment(WorkbenchStore.self) private var store
     @Environment(TrayStore.self) private var tray
+    @Environment(EvidenceWorkspace.self) private var workspace
     @Environment(\.dismiss) private var dismiss
     let lead: LeadDetail
     let reading: Reading
@@ -44,6 +47,9 @@ private struct DraftForm: View {
     @State private var documents: Set<String> = []
     @State private var acknowledged = false
     @State private var trayFull = false
+    @State private var saveError: String?
+    @State private var showEntries = false
+    @State private var showDocuments = false
     @State private var loaded = false
 
     private var blocking: [ReadingCheck] { DraftRules.failedBlockingChecks(reading) }
@@ -54,18 +60,17 @@ private struct DraftForm: View {
         let entriesValid = (1...Config.DraftLimits.maxEntries).contains(entries.count)
         let docsValid = (1...Config.DraftLimits.maxDocuments).contains(documents.count)
         let full = existing == nil && tray.drafts(for: store.dataset).count >= Config.DraftLimits.maxDrafts
-        let canSubmit = text.state == .ok && entriesValid && docsValid && (blocking.isEmpty || acknowledged) && !full
+        let canSubmit = !workspace.isImported && !store.accuseLocked && existing?.requiresReconciliation != true && text.state == .ok && entriesValid && docsValid && (blocking.isEmpty || acknowledged) && !full
 
         Form {
             Section {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Draft accusation · \(store.dataset.label)").font(.system(size: 13)).foregroundStyle(Theme.ink3)
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(actor.name).font(.system(size: 22, weight: .bold)).foregroundStyle(Theme.ink)
+                        Text(actor.name).font(Theme.ui(22, weight: .bold)).foregroundStyle(Theme.ink)
                         Text("#\(actor.employeeId)").font(Theme.mono(14)).foregroundStyle(Theme.ink2)
                     }
-                    Text("\(entrySummary) · \(Format.plural(documents.count, "document"))")
-                        .font(.system(size: 13)).foregroundStyle(Theme.ink2)
+                    Text([actor.title, Format.plural(entries.count, "entry", "entries"), Format.plural(documents.count, "document")].compactMap { $0 }.joined(separator: " · "))
+                        .font(Theme.ui(13)).foregroundStyle(Theme.ink2)
                 }
             }
 
@@ -78,20 +83,20 @@ private struct DraftForm: View {
                                check.source.map { "\(check.detail)\n\($0)" } ?? check.detail
                            }.joined(separator: "\n\n"))
                         .listRowInsets(EdgeInsets())
-                    Toggle("Override this failed check for this draft", isOn: $acknowledged)
-                        .font(.system(size: 15))
+                    Toggle("Override this check for this draft", isOn: $acknowledged)
+                        .font(Theme.ui(15))
                 }
             }
 
             Section {
                 TextEditor(text: $reasoning)
-                    .font(.system(size: 15))
+                    .font(Theme.ui(15))
                     .frame(minHeight: 200)
                     .autocorrectionDisabled()
                 HStack {
                     if reasoning != reading.draftReasoning {
                         Button("Reset to server text") { reasoning = reading.draftReasoning }
-                            .font(.system(size: 14))
+                            .font(Theme.ui(14))
                     }
                     Spacer()
                     Text("\(Format.count(text.length)) / \(Format.count(Config.DraftLimits.reasoningMax))")
@@ -106,39 +111,36 @@ private struct DraftForm: View {
             }
 
             Section {
-                ForEach(lead.entries) { entry in
-                    Toggle(isOn: binding(entry.entryNumber, in: $entries)) {
-                        HStack {
-                            Text(entry.entryNumber).font(Theme.mono(14))
-                            Spacer()
-                            Text(Format.usd(entry.amount)).font(Theme.mono(12)).foregroundStyle(Theme.ink2)
-                            Text(Semantics.pull(entry.pull).label).font(.system(size: 12)).foregroundStyle(Theme.ink3)
+                DisclosureGroup("Entry numbers · \(entries.count)", isExpanded: $showEntries) {
+                    ForEach(lead.entries) { entry in
+                        Toggle(isOn: binding(entry.entryNumber, in: $entries)) {
+                            HStack {
+                                Text(entry.entryNumber).font(Theme.mono(14))
+                                Spacer()
+                                Text(Format.usd(entry.amount)).font(Theme.mono(12)).foregroundStyle(Theme.ink2)
+                            }
                         }
                     }
+                    HStack {
+                        Button("Held only") { entries = Set(heldEntries) }
+                        Spacer()
+                        Button("All") {
+                            entries = Set(lead.entries.prefix(Config.DraftLimits.maxEntries).map(\.entryNumber))
+                        }
+                    }.buttonStyle(.borderless).frame(minHeight: 44)
                 }
-            } header: {
-                HStack {
-                    Text("Entry numbers (\(entries.count) / \(lead.entries.count))")
-                    Spacer()
-                    Button("Held only") { entries = Set(heldEntries) }.font(.system(size: 13))
-                    Button("All") {
-                        entries = Set(lead.entries.prefix(Config.DraftLimits.maxEntries).map(\.entryNumber))
-                    }
-                    .font(.system(size: 13))
-                }
-            }
-
-            Section("Held documents (\(documents.count) / \(lead.documents.count))") {
-                ForEach(lead.documents) { doc in
-                    Toggle(isOn: binding(doc.documentId, in: $documents)) {
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(doc.filename).font(.system(size: 14))
-                            Text(doc.documentId).font(Theme.mono(12)).foregroundStyle(Theme.ink3)
+                DisclosureGroup("Held documents · \(documents.count)", isExpanded: $showDocuments) {
+                    ForEach(lead.documents) { doc in
+                        Toggle(isOn: binding(doc.documentId, in: $documents)) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(doc.filename).font(Theme.ui(14))
+                                Text(doc.documentId).font(Theme.mono(12)).foregroundStyle(Theme.ink3)
+                            }
                         }
                     }
                 }
             }
-
+            if let saveError { Text(saveError).foregroundStyle(Theme.bad) }
             if !entriesValid || !docsValid || full || trayFull {
                 Section {
                     VStack(alignment: .leading, spacing: 4) {
@@ -154,7 +156,7 @@ private struct DraftForm: View {
                             Text("Tray is full (\(Config.DraftLimits.maxDrafts) of \(Config.DraftLimits.maxDrafts)). Remove a draft first.")
                         }
                     }
-                    .font(.system(size: 14))
+                    .font(Theme.ui(14))
                     .foregroundStyle(Theme.bad)
                 }
             }
@@ -163,27 +165,23 @@ private struct DraftForm: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-            ToolbarItem(placement: .confirmationAction) {
-                Button(existing == nil ? "Add to tray" : "Update draft") { submit() }
-                    .disabled(!canSubmit)
-            }
         }
+        .safeAreaInset(edge: .bottom) {
+            Button { submit() } label: { Text(existing == nil ? "Add to tray" : "Update draft").frame(maxWidth: .infinity) }
+                .buttonStyle(PrimaryButtonStyle()).disabled(!canSubmit).padding(16).background(Theme.canvas)
+        }
+        .scrollContentBackground(.hidden).background(Theme.canvas)
         .onAppear(perform: load)
     }
 
-    private var entrySummary: String {
-        let ordered = lead.entries.map(\.entryNumber).filter(entries.contains)
-        if ordered.isEmpty { return "0 entries" }
-        if ordered.count <= 3 { return ordered.joined(separator: ", ") }
-        return "\(ordered.prefix(3).joined(separator: ", ")) +\(ordered.count - 3) more"
-    }
-
+    /// Binds an entry or document toggle to membership in the draft’s selected IDs.
     private func binding(_ value: String, in set: Binding<Set<String>>) -> Binding<Bool> {
         Binding(
             get: { set.wrappedValue.contains(value) },
             set: { on in if on { set.wrappedValue.insert(value) } else { set.wrappedValue.remove(value) } })
     }
 
+    /// Restores a queued draft, or starts from the reading’s reasoning and held evidence.
     private func load() {
         guard !loaded else { return }
         loaded = true
@@ -202,7 +200,16 @@ private struct DraftForm: View {
         }
     }
 
+    /// Rechecks the active reading, cited evidence and override before saving the draft to the local tray.
     private func submit() {
+        guard !workspace.isImported, !store.accuseLocked, let current = store.lead,
+              current.leadId == lead.leadId, current.state != .accused, current.state != .lookalike,
+              current.reading == reading, DraftRules.evaluate(current.reading).eligible,
+              DraftRules.reasoningState(reasoning).state == .ok, blocking.isEmpty || acknowledged,
+              entries.isSubset(of: Set(lead.entries.map(\.entryNumber))),
+              documents.isSubset(of: Set(lead.documents.map(\.documentId))),
+              (1...Config.DraftLimits.maxEntries).contains(entries.count),
+              (1...Config.DraftLimits.maxDocuments).contains(documents.count) else { return }
         let draft = AccusationDraft(
             name: actor.name,
             employeeId: actor.employeeId,
@@ -212,6 +219,8 @@ private struct DraftForm: View {
         let result = tray.add(store.dataset, leadId: lead.leadId, leadTitle: lead.title, draft: draft,
                               overridden: blocking.map(\.code))
         switch result {
+        case .unavailable:
+            saveError = tray.storageError ?? "Reconcile this draft in the sign-off tray before editing it."
         case .full:
             trayFull = true
         case .added, .replaced:

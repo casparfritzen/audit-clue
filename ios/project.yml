@@ -29,6 +29,12 @@ targets:
         CFBundleDisplayName: Audit Clue
         CFBundleShortVersionString: "1.0"
         CFBundleVersion: "1"
+        NSFaceIDUsageDescription: Unlock your Audit Clue workbench when you return.
+        NSCameraUsageDescription: Scan paper evidence and save its pages to your audit case.
+        UIAppFonts:
+          - Geist.ttf
+          - GeistMono.ttf
+          - Newsreader.ttf
         UILaunchScreen:
           UIColorName: ""
         UIApplicationSceneManifest:

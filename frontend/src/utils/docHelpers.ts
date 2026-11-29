@@ -212,3 +212,55 @@ export function parseMailThread(blocks: TextBlock[]): ParsedMailThread | null {
     messages,
   };
 }
+
+/** True when a held document is a PDF (by content type, or by extension when the type is generic). */
+export function isPdfDocument(contentType: string | null | undefined, filename: string): boolean {
+  const type = (contentType ?? "").toLowerCase();
+  if (type === "application/pdf") return true;
+  return (type === "" || type === "application/octet-stream") && /\.pdf$/i.test(filename);
+}
+
+/** One block of a PDF's embedded text: consecutive `Label: value` lines, or one plain line. */
+export type PdfTextBlock =
+  | { kind: "fields"; fields: Array<{ label: string; value: string; line: string }> }
+  | { kind: "line"; line: string };
+
+export interface PdfTextSummary {
+  /** First non-empty line of the embedded text (usually the issuer), shown as the card header. */
+  heading: string | null;
+  blocks: PdfTextBlock[];
+}
+
+const PDF_FIELD_LINE = /^([A-Za-z][A-Za-z0-9 .#/&'()-]{0,31}):\s+(\S.*)$/;
+
+/**
+ * Splits server-extracted PDF text (`ImageDocView.text`, from pypdf) into display blocks in
+ * reading order. Lines shaped `Label: value` are grouped into field grids; every other line is
+ * kept verbatim. Nothing is reordered, inferred or dropped except blank lines.
+ */
+export function summarizePdfText(text: string | null | undefined): PdfTextSummary {
+  const lines = (text ?? "")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+  if (lines.length === 0) return { heading: null, blocks: [] };
+
+  const [first, ...rest] = lines;
+  const headingIsField = PDF_FIELD_LINE.test(first);
+  const heading = headingIsField ? null : first;
+  const body = headingIsField ? lines : rest;
+
+  const blocks: PdfTextBlock[] = [];
+  for (const line of body) {
+    const match = PDF_FIELD_LINE.exec(line);
+    if (match) {
+      const field = { label: match[1].trim(), value: match[2].trim(), line };
+      const last = blocks[blocks.length - 1];
+      if (last && last.kind === "fields") last.fields.push(field);
+      else blocks.push({ kind: "fields", fields: [field] });
+    } else {
+      blocks.push({ kind: "line", line });
+    }
+  }
+  return { heading, blocks };
+}

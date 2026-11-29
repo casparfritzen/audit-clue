@@ -4,13 +4,14 @@
  * Rules this file enforces:
  * - It never invents documents, unit counts or accusation receipts. A timeout on a metered or
  *   write call raises `DeliveryUnknownError` so the UI asks the operator to reconcile.
- * - It calls only contract routes. The routes the contract deleted (entity graph, SQL copilot,
- *   browser demo toggle) do not exist here.
+ * - Contract methods call only the routes listed in section 4, plus the hosted War-Room's live SMS batch sign-off.
+ *   The private intake client shares the transport.
  * - The dev mock adapter loads only inside `vite dev` with `VITE_MOCK=1`. The guarded dynamic
  *   import is dead code in `vite build`, so no fixture reaches `dist/`.
  */
 import { API_BASE, MOCK_ENABLED, HOSTED_WORKBENCH, TIMEOUTS_MS } from "../config";
 import type {
+  AccusationDraft,
   AccusationsResponse,
   ConfirmRequest,
   ConfirmResponse,
@@ -29,6 +30,10 @@ import type {
   Start2faResponse,
 } from "../types/contract";
 import type { Transport, TransportRequest } from "./transport";
+
+const HOSTED_BATCH_PATH = "/api/datasets/final/sms/batch";
+const HOSTED_BATCH_START = `${HOSTED_BATCH_PATH}/start`;
+const HOSTED_BATCH_CONFIRM = `${HOSTED_BATCH_PATH}/confirm`;
 
 /** Server answered with a non-2xx status. `code` is the contract error code when present. */
 export class ApiError extends Error {
@@ -76,10 +81,12 @@ function asArray<T>(value: unknown): T[] {
 }
 
 /** Real transport: `fetch` with an abort timeout. Bodies are parsed as JSON when possible. */
-const fetchTransport: Transport = async ({ method, path, body, timeoutMs }) => {
-  if (HOSTED_WORKBENCH && method !== "GET" && !path.endsWith("/reading")) {
-    return { status: 405, body: { error: "Paid pulls and accusation submissions are locked" } };
+export const fetchTransport: Transport = async ({ method, path, body, timeoutMs }) => {
+  const hostedBatchPost = method === "POST" && (path === HOSTED_BATCH_START || path === HOSTED_BATCH_CONFIRM);
+  if (HOSTED_WORKBENCH && method !== "GET" && !path.endsWith("/reading") && !hostedBatchPost) {
+    return { status: 405, body: { error: "This action is locked in the hosted Workbench" } };
   }
+  const raw = body instanceof Blob ? body : undefined;
   const controller = new AbortController();
   let timedOut = false;
   const timer = window.setTimeout(() => {
@@ -91,8 +98,8 @@ const fetchTransport: Transport = async ({ method, path, body, timeoutMs }) => {
     const response = await fetch(`${API_BASE}${path}`, {
       method,
       signal: controller.signal,
-      headers: body !== undefined ? { "Content-Type": "application/json" } : undefined,
-      body: body !== undefined ? JSON.stringify(body) : undefined,
+      headers: body !== undefined ? { "Content-Type": raw?.type ?? "application/json" } : undefined,
+      body: raw ?? (body !== undefined ? JSON.stringify(body) : undefined),
     });
     const text = await response.text();
     let parsed: unknown = null;
@@ -346,21 +353,79 @@ export function start2fa(dataset: DatasetKey, body: Start2faRequest): Promise<St
   });
 }
 
+/** Checks the enrolled operator's current access to hosted Final sign-off. */
+export async function getHostedBatchSignOffAvailability(): Promise<boolean> {
+  const payload = await request<{ available?: unknown }>({
+    method: "GET",
+    path: `${HOSTED_BATCH_PATH}/status`,
+    timeoutMs: TIMEOUTS_MS.read,
+  });
+  return payload.available === true;
+}
+
+/** Compares ordered document and entry IDs without coercing response fields. */
+function sameIds(actual: unknown, expected: string[]): boolean {
+  return Array.isArray(actual) && actual.length === expected.length &&
+    expected.every((id, index) => actual[index] === id);
+}
+
+/** Starts SMS only after the bridge validates the exact reviewed batch. */
+export async function startHostedBatch2fa(reviewed: AccusationDraft[]): Promise<Start2faResponse> {
+  const drafts = reviewed.map((draft) => ({
+    name: draft.name.trim(),
+    employee_id: draft.employee_id.trim(),
+    transaction_ids: [...new Set(draft.transaction_ids.map((id) => id.trim()))],
+    document_ids: [...new Set(draft.document_ids.map((id) => id.trim()))],
+    reasoning: draft.reasoning.trim(),
+  }));
+  const payload = await request<Record<string, unknown>>({
+    method: "POST",
+    path: HOSTED_BATCH_START,
+    body: { drafts },
+    timeoutMs: TIMEOUTS_MS.start2fa,
+  });
+  const { channel, request_id, destination_hint, expires_at, drafts: frozen } = payload;
+  if (channel !== "sms") {
+    throw new ApiError(502, "live_sms_required", "The server did not start a live SMS challenge for this batch.", null);
+  }
+  if (typeof request_id !== "string" || request_id.length === 0 ||
+      typeof destination_hint !== "string" || destination_hint.length === 0 ||
+      typeof expires_at !== "string" || !Number.isFinite(Date.parse(expires_at)) ||
+      !Array.isArray(frozen) || frozen.length !== drafts.length ||
+      !drafts.every((draft, index) => {
+        const actual: unknown = frozen[index];
+        return isRecord(actual) && actual.name === draft.name && actual.employee_id === draft.employee_id &&
+          actual.reasoning === draft.reasoning && sameIds(actual.document_ids, draft.document_ids) &&
+          sameIds(actual.transaction_ids, draft.transaction_ids);
+      })) {
+    throw new ApiError(502, "batch_not_confirmed", "The server did not confirm the reviewed batch.", null);
+  }
+  return { request_id, channel, destination_hint, expires_at, drafts };
+}
+
 /**
  * `POST /accuse/confirm` — verifies the OTP and submits the frozen batch.
  * A timeout, network failure or `504` raises `DeliveryUnknownError`; no receipt is invented.
  */
 export async function confirmAccuse(dataset: DatasetKey, body: ConfirmRequest): Promise<ConfirmResponse> {
+  const hostedBatch = HOSTED_WORKBENCH && dataset === "final";
   try {
     const payload = await request<ConfirmResponse>({
       method: "POST",
-      path: datasetPath(dataset, "/accuse/confirm"),
+      path: hostedBatch ? HOSTED_BATCH_CONFIRM : datasetPath(dataset, "/accuse/confirm"),
       body,
       timeoutMs: TIMEOUTS_MS.confirm,
     });
+    if (hostedBatch &&
+        (typeof payload.verified !== "boolean" ||
+          payload.verified && (!Array.isArray(payload.receipts) || payload.receipts.length === 0))) {
+      throw new DeliveryUnknownError("The server did not return the batch outcome.");
+    }
     return { verified: payload.verified === true, receipts: asArray<ConfirmResponse["receipts"][number]>(payload.receipts) };
   } catch (err) {
-    if (err instanceof TransportError || (err instanceof ApiError && err.status === 504)) {
+    if (err instanceof TransportError || err instanceof ApiError &&
+        (err.status === 504 || hostedBatch &&
+          (err.code === "delivery_unknown" || err.code === "malformed_response"))) {
       throw new DeliveryUnknownError(
         "The submission got no answer. Cortea may have recorded some or all accusations."
       );

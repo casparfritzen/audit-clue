@@ -10,7 +10,7 @@ import { useCallback } from "react";
 import { getEntry } from "../api/client";
 import { useKeyedFetch } from "../state/useKeyedFetch";
 import type { DatasetKey, EntryLookupResponse } from "../types/contract";
-import { cellText, formatUsd } from "../utils/format";
+import { cellText, formatUsd, plural } from "../utils/format";
 
 export interface EntryDrilldownProps {
   dataset: DatasetKey;
@@ -111,7 +111,7 @@ export function EntryDrilldown({ dataset, entryNumber, engineLabel }: EntryDrill
       {guide}
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 pb-1.5 text-[11px] text-ink-3">
         <span className="font-medium text-ink-body">
-          {data.rows.length} {data.rows.length === 1 ? "line" : "lines"} · {engineLabel}
+          {plural(data.rows.length, "line")} · {engineLabel}
         </span>
         {nonEmptyShared.map(([column, value]) => (
           <span key={column} className="min-w-0 wrap-anywhere">

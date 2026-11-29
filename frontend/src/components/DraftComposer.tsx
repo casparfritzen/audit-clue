@@ -140,7 +140,7 @@ export function DraftComposer({
 
   return (
     <div
-      className="fixed inset-0 z-[60] grid place-items-center bg-backdrop/35 p-5"
+      className="fixed inset-0 z-[60] grid place-items-center bg-[var(--color-scrim-modal,color-mix(in_srgb,var(--color-backdrop)_35%,transparent))] p-6"
       onClick={onClose}
     >
       <div
@@ -148,51 +148,51 @@ export function DraftComposer({
         aria-modal="true"
         aria-labelledby="draft-composer-title"
         onClick={(event) => event.stopPropagation()}
-        className="flex max-h-[calc(100vh-40px)] w-[640px] max-w-full flex-col overflow-hidden rounded-[12px] bg-paper shadow-[0_24px_64px_rgb(0_0_0/0.4)]"
+        className="flex max-h-[calc(100vh-48px)] w-[640px] max-w-full flex-col overflow-hidden rounded-[14px] bg-paper shadow-[0_24px_64px_var(--color-shadow-modal,rgb(0_0_0/0.4))]"
       >
-        <header className="shrink-0 px-5 pt-[18px]">
-          <div className="text-[11.5px] text-ink-muted">Draft accusation · {DATASET_LABELS[dataset]}</div>
-          <div className="mt-1 flex flex-wrap items-baseline gap-2">
-            <h2 id="draft-composer-title" className="text-[17px] font-semibold tracking-[-0.015em] text-ink">
+        <header className="shrink-0 px-6 pt-[22px]">
+          <div className="text-[13px] text-ink-muted">Draft accusation · {DATASET_LABELS[dataset]}</div>
+          <div className="mt-1 flex flex-wrap items-baseline gap-2.5">
+            <h2 id="draft-composer-title" className="text-[20px] font-semibold tracking-[-0.015em] text-ink">
               {actor.name}
             </h2>
-            <span className="font-mono text-[12px] text-ink-3 tabular-nums">#{actor.employee_id}</span>
+            <span className="font-mono text-[14px] text-ink-3 tabular-nums">#{actor.employee_id}</span>
           </div>
-          <div className="mt-0.5 text-[12px] text-ink-3 wrap-anywhere">
+          <div className="mt-0.5 text-[14px] text-ink-3 wrap-anywhere">
             {entrySummary} · {documents.size} {documents.size === 1 ? "document" : "documents"}
           </div>
         </header>
 
-        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-5 py-3.5">
+        <div className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-6 py-[18px]">
           {blocking.length > 0 ? (
-            <div role="alert" className="rounded-[8px] bg-bad-banner px-3 py-2.5 text-[12px]">
-              <div className="font-medium text-bad-strong">{blockingTitle}</div>
+            <div role="alert" className="rounded-[9px] bg-bad-banner px-3.5 py-3">
+              <div className="text-[14.5px] font-medium text-bad-strong">{blockingTitle}</div>
               {blocking.map((item) => (
-                <p key={item.code} className="mt-1 mb-0 text-[12px] text-ink-body wrap-anywhere">
+                <p key={item.code} className="mt-1 mb-0 text-[13.5px] text-ink-body wrap-anywhere">
                   {item.detail}
                   {item.source ? (
-                    <span className="mt-0.5 block font-mono text-[11px] text-ink-3">{item.source}</span>
+                    <span className="mt-0.5 block font-mono text-[12px] text-ink-3">{item.source}</span>
                   ) : null}
                 </p>
               ))}
-              <label className="mt-2 flex cursor-pointer items-center gap-2 text-[12px] text-ink">
+              <label className="mt-2.5 flex cursor-pointer items-center gap-2 text-[14px] text-ink">
                 <input
                   type="checkbox"
                   checked={acknowledged}
                   onChange={(event) => setAcknowledged(event.target.checked)}
-                  className="h-3.5 w-3.5 shrink-0 accent-rose-ink"
+                  className="size-4 shrink-0 accent-rose-ink"
                 />
                 Override this failed check for this draft
               </label>
             </div>
           ) : null}
 
-          <div className="rounded-[8px] border border-line bg-surface-subtle text-[12px]">
+          <div className="rounded-[9px] border border-line bg-surface-subtle text-[13px]">
             <button
               type="button"
               aria-expanded={showCited}
               onClick={() => setShowCited((prev) => !prev)}
-              className="flex w-full cursor-pointer items-center justify-between gap-2.5 border-0 bg-transparent px-3 py-2 text-left text-[12px] text-ink"
+              className="flex w-full cursor-pointer items-center justify-between gap-2.5 rounded-[9px] border-0 bg-transparent px-3.5 py-2.5 text-left text-[13.5px] text-ink"
             >
               <span className="flex items-center gap-1.5 font-medium">
                 {showCited ? (
@@ -202,15 +202,15 @@ export function DraftComposer({
                 )}
                 Cited entries &amp; documents
               </span>
-              <span className={`font-mono text-[11px] tabular-nums ${entriesValid && docsValid ? "text-ink-3" : "text-bad"}`}>
+              <span className={`font-mono text-[12px] tabular-nums ${entriesValid && docsValid ? "text-ink-3" : "text-bad"}`}>
                 {entries.size} / {lead.entries.length} entries · {documents.size} / {lead.documents.length} docs
               </span>
             </button>
 
             {showCited ? (
-              <div className="flex flex-col gap-2.5 border-t border-line px-3 py-2.5">
+              <div className="flex flex-col gap-3 border-t border-line px-3.5 py-3">
                 <fieldset className="m-0 border-0 p-0">
-                  <legend className="flex w-full items-center gap-2 text-[11.5px] font-medium text-ink-3">
+                  <legend className="flex w-full items-center gap-2 text-[13px] font-medium text-ink-3">
                     <span>
                       Entry numbers ({entries.size} / {lead.entries.length})
                     </span>
@@ -240,18 +240,18 @@ export function DraftComposer({
                       const pull = PULL_STATE[item.pull];
                       return (
                         <li key={item.entry_number}>
-                          <label className="flex cursor-pointer items-center gap-2 py-0.5 text-[11.5px] text-ink">
+                          <label className="flex cursor-pointer items-center gap-2 py-0.5 text-[13px] text-ink">
                             <input
                               type="checkbox"
                               checked={entries.has(item.entry_number)}
                               onChange={() => setEntries((prev) => toggleIn(prev, item.entry_number))}
                               className="h-3.5 w-3.5 shrink-0 accent-ink"
                             />
-                            <span className="font-mono text-[11.5px] tabular-nums">{item.entry_number}</span>
-                            <span className="font-mono text-[11px] text-ink-3 tabular-nums">
+                            <span className="font-mono text-[13px] tabular-nums">{item.entry_number}</span>
+                            <span className="font-mono text-[12px] text-ink-3 tabular-nums">
                               {formatUsd(item.amount)}
                             </span>
-                            <span className={`ml-auto text-[11px] ${TONE_TEXT[pull.tone]}`}>{pull.label}</span>
+                            <span className={`ml-auto text-[12.5px] ${TONE_TEXT[pull.tone]}`}>{pull.label}</span>
                           </label>
                         </li>
                       );
@@ -260,13 +260,13 @@ export function DraftComposer({
                 </fieldset>
 
                 <fieldset className="m-0 border-0 border-t border-line p-0 pt-2">
-                  <legend className="text-[11.5px] font-medium text-ink-3">
+                  <legend className="text-[13px] font-medium text-ink-3">
                     Held documents ({documents.size} / {lead.documents.length})
                   </legend>
                   <ul className="mt-1.5 m-0 list-none space-y-1 p-0">
                     {lead.documents.map((doc) => (
                       <li key={doc.document_id}>
-                        <label className="flex cursor-pointer items-start gap-2 text-[11.5px] text-ink">
+                        <label className="flex cursor-pointer items-start gap-2 text-[13px] text-ink">
                           <input
                             type="checkbox"
                             checked={documents.has(doc.document_id)}
@@ -274,8 +274,8 @@ export function DraftComposer({
                             className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-ink"
                           />
                           <span className="min-w-0">
-                            <span className="block font-mono text-[11.5px] text-ink wrap-anywhere">{doc.filename}</span>
-                            <span className="block font-mono text-[10.5px] text-ink-muted wrap-anywhere">
+                            <span className="block font-mono text-[12.5px] text-ink wrap-anywhere">{doc.filename}</span>
+                            <span className="block font-mono text-[12px] text-ink-muted wrap-anywhere">
                               {doc.document_id}
                             </span>
                           </span>
@@ -289,23 +289,23 @@ export function DraftComposer({
           </div>
 
           <div>
-            <div className="mb-1 flex items-baseline gap-2">
-              <label htmlFor="draft-reasoning" className="text-[12px] text-ink-3">
+            <div className="mb-1.5 flex items-baseline gap-2">
+              <label htmlFor="draft-reasoning" className="text-[14px] text-ink-3">
                 Reasoning
               </label>
               {reasoning !== reading.draft_reasoning ? (
                 <button
                   type="button"
                   onClick={() => setReasoning(reading.draft_reasoning)}
-                  className="inline-flex cursor-pointer items-center gap-1 rounded-[5px] border-0 bg-transparent px-1.5 py-0.5 text-[11.5px] text-ink-3 hover:bg-selected hover:text-ink"
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-[6px] border-0 bg-transparent px-1.5 py-0.5 text-[13px] text-ink-3 hover:bg-selected hover:text-ink"
                 >
-                  <RotateCcw size={11} aria-hidden="true" />
+                  <RotateCcw size={12} aria-hidden="true" />
                   Reset
                 </button>
               ) : null}
               <span
                 aria-live="polite"
-                className={`ml-auto font-mono text-[11.5px] tabular-nums ${
+                className={`ml-auto shrink-0 text-[13px] whitespace-nowrap tabular-nums ${
                   text.state === "ok" ? "text-ink-muted" : "text-bad"
                 }`}
               >
@@ -314,19 +314,21 @@ export function DraftComposer({
             </div>
             <textarea
               id="draft-reasoning"
-              rows={9}
+              rows={11}
               value={reasoning}
               onChange={(event) => setReasoning(event.target.value)}
               spellCheck={false}
-              className="w-full resize-y rounded-[8px] border border-line-strong bg-paper px-3 py-2.5 text-[12.5px] leading-[1.55] text-ink outline-none focus:border-ink"
+              aria-invalid={text.state !== "ok"}
+              aria-describedby="draft-reasoning-note"
+              className="w-full resize-y rounded-[9px] border border-line-strong bg-paper px-3.5 py-3 text-[14px] leading-[1.6] text-ink outline-none focus:border-ink"
             />
-            <p className="mt-1 mb-0 text-[11.5px] text-ink-muted">
+            <p id="draft-reasoning-note" className="mt-1.5 mb-0 text-[13px] text-ink-muted">
               Assembled by the server from verified quotes, entries and held documents.
             </p>
           </div>
 
           {!entriesValid || !docsValid || full || trayFull ? (
-            <div role="alert" className="space-y-1 text-[11.5px] text-bad">
+            <div role="alert" className="space-y-1 text-[13px] text-bad">
               {entries.size < 1 ? <p className="m-0">Select at least 1 Entry number.</p> : null}
               {entries.size > DRAFT_LIMITS.maxEntries ? (
                 <p className="m-0">Select at most {DRAFT_LIMITS.maxEntries} Entry numbers.</p>
@@ -344,11 +346,11 @@ export function DraftComposer({
           ) : null}
         </div>
 
-        <footer className="flex shrink-0 items-center justify-end gap-2 px-5 pt-2.5 pb-4">
+        <footer className="flex shrink-0 items-center justify-end gap-2 px-6 pt-3.5 pb-[18px]">
           <button
             type="button"
             onClick={onClose}
-            className="h-[32px] cursor-pointer rounded-[7px] border-0 bg-btn-secondary px-3.5 text-[12.5px] text-ink hover:bg-btn-secondary-hover"
+            className="h-[38px] cursor-pointer rounded-[8px] border-0 bg-btn-secondary px-3.5 text-[14.5px] text-ink hover:bg-btn-secondary-hover"
           >
             Cancel
           </button>
@@ -356,7 +358,7 @@ export function DraftComposer({
             type="button"
             disabled={!canSubmit}
             onClick={submit}
-            className="h-[32px] cursor-pointer rounded-[7px] border-0 bg-ink px-3.5 text-[12.5px] font-medium text-on-ink transition-opacity hover:bg-ink/90 disabled:cursor-not-allowed disabled:opacity-30"
+            className="h-[38px] shrink-0 cursor-pointer rounded-[8px] border-0 bg-ink px-4 text-[14.5px] font-medium whitespace-nowrap text-on-ink transition-opacity hover:bg-ink-hover disabled:cursor-not-allowed disabled:opacity-30"
           >
             {inTray ? "Update draft" : "Add to tray"}
           </button>

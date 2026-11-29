@@ -1,18 +1,20 @@
 /** The workbench's case-scoped evidence library, import list, and file selection. */
 import {
-  AlertCircle,
   Check,
   Circle,
-  FileText,
-  FolderOpen,
+  CircleAlert,
+  FileSearch,
+  Layers,
   LoaderCircle,
+  Minus,
   Plus,
+  ScanText,
   Search,
   Upload,
   X,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { EVIDENCE_ACCEPT, EVIDENCE_ROLES, evidenceSize } from "../../state/caseIntake";
+import { EVIDENCE_ACCEPT, EVIDENCE_ROLES, normalizeEvidenceSearch, wasReadByModel, evidenceSize } from "../../state/caseIntake";
 import {
   evidenceFilename,
   evidenceScopeKey,
@@ -21,7 +23,7 @@ import {
   type EvidenceFile,
   type EvidenceScope,
 } from "../../state/caseEvidence";
-import { EvidenceDetail, EvidenceFileIcon, evidenceDate } from "./EvidenceDetail";
+import { EvidenceDetail, EvidenceFileIcon, evidenceDate, evidenceDay } from "./EvidenceDetail";
 import "./evidence.css";
 
 export type { EvidenceScope };
@@ -48,12 +50,13 @@ const STATUS = {
   released: { name: "Released", tone: "good", Icon: Check },
   held: { name: "Held", tone: "muted", Icon: Circle },
   extracted: { name: "Extracted", tone: "good", Icon: Check },
-  model: { name: "Read by model", tone: "warn", Icon: FileText },
-  failed: { name: "Couldn't be read", tone: "bad", Icon: AlertCircle },
-  empty: { name: "Empty", tone: "muted", Icon: Circle },
-  unprocessed: { name: "Saved", tone: "muted", Icon: Circle },
-  pending: { name: "Extracting…", tone: "muted", Icon: LoaderCircle },
-};
+  model: { name: "Read by model", tone: "warn", Icon: ScanText },
+  failed: { name: "Couldn't be read", tone: "bad", Icon: CircleAlert },
+  empty: { name: "Empty", tone: "muted", Icon: Minus },
+  unprocessed: { name: "Not extracted", tone: "muted", Icon: Circle },
+  pending: { name: "Extracting…", tone: "busy", Icon: LoaderCircle },
+  repeat: { name: "Re-extracting…", tone: "busy", Icon: LoaderCircle },
+} as const;
 
 /** Filters the library by the auditor's selected scope. */
 function matchesFilter(file: EvidenceFile, filter: Filter): boolean {
@@ -67,18 +70,37 @@ function matchesFilter(file: EvidenceFile, filter: Filter): boolean {
     const structured = file.record.format.startsWith("csv");
     return filter === "records" ? structured : !structured;
   }
-  if (filter === "review") return file.evidence.status !== "extracted" || isEmptyTable(file.evidence);
+  if (filter === "review") return file.evidence.status !== "extracted" || wasReadByModel(file.evidence) || isEmptyTable(file.evidence);
   const isDocument = EVIDENCE_ROLES[file.evidence.role].group === "documents";
   return filter === "documents" ? isDocument : !isDocument;
 }
 
 /** Summarizes the stored status using only known extraction and reading results. */
 function statusFor(file: EvidenceFile, busy: boolean) {
-  if (busy) return STATUS.pending;
+  if (busy) return file.kind === "local" && file.history.length > 1 ? STATUS.repeat : STATUS.pending;
   if (file.kind === "released") return STATUS.released;
-  if (file.kind === "local") return isEmptyTable(file.evidence) ? STATUS.empty : STATUS[file.evidence.status];
+  if (file.kind === "local") {
+    if (wasReadByModel(file.evidence)) return STATUS.model;
+    return isEmptyTable(file.evidence) ? STATUS.empty : STATUS[file.evidence.status];
+  }
   if (file.reading?.quotes.some((quote) => quote.verified === "model_read_image")) return STATUS.model;
   return STATUS.held;
+}
+
+/** Returns a file's byte size only when the import or release reported it. */
+function knownSize(file: EvidenceFile): number | null {
+  if (file.kind === "local") return file.evidence.file.size;
+  return file.kind === "released" ? file.record.bytes : null;
+}
+
+/** Describes a row as "date · summary" from the file's own extraction result. */
+function rowSubtitle(file: EvidenceFile, busy: boolean): string {
+  if (file.kind === "held") return `${file.meta.entry_number} · PBC document`;
+  if (file.kind === "released") return `[${file.record.format.toUpperCase()}] ${file.record.title || file.record.path}`;
+  const summary = busy
+    ? "Reading and extracting…"
+    : file.evidence.detail || `${EVIDENCE_ROLES[file.evidence.role].label} · ${evidenceSize(file.evidence.file.size)}`;
+  return [evidenceDay(file.addedAt), summary].filter(Boolean).join(" · ");
 }
 
 /** Names a count at its point of use. */
@@ -98,67 +120,79 @@ function EvidencePanel({
   const [filter, setFilter] = useState<Filter>("all");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [sourceId, setSourceId] = useState<string | null>(null);
+  const [sourcePin, setSourcePin] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const uploadRef = useRef<HTMLInputElement>(null);
-  const searchRef = useRef<HTMLInputElement>(null);
+  const panelRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
     const previous = document.activeElement;
-    searchRef.current?.focus();
+    // Focus the dialog, not the search field, so the "v" that opened it is not typed into search.
+    panelRef.current?.focus({ preventScroll: true });
     return () => {
       if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
     };
   }, []);
 
   useEffect(() => {
-    /** Closes the whole library even when its search field holds focus. */
+    /** Leaves the source view first, then closes the library, even while its search field holds focus. */
     function onEscape(event: KeyboardEvent) {
-      if (event.key === "Escape" && !event.defaultPrevented) {
-        event.preventDefault();
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      event.preventDefault();
+      if (sourceId !== null) {
+        setSourceId(null);
+        setSourcePin(null);
+      } else {
         onClose();
       }
     }
     window.addEventListener("keydown", onEscape);
     return () => window.removeEventListener("keydown", onEscape);
-  }, [onClose]);
+  }, [onClose, sourceId]);
 
   const { files, batches, busyIds, addFiles, updateFile, catalog, release } = data;
   const caseName = scope.kind === "imported" ? scope.caseData.client : scope.caseName;
-  const phrase = query.trim().toLowerCase();
+  const phrase = normalizeEvidenceSearch(query);
   const byBatch = batchId === null ? files : files.filter((file) => file.batchId === batchId);
   const searched = byBatch.filter((file) => [
     evidenceFilename(file),
     file.kind === "held" ? file.meta.entry_number : file.kind === "released" ? file.record.path : EVIDENCE_ROLES[file.evidence.role].label,
     file.kind === "released" ? file.record.title : "",
-  ].some((value) => value.toLowerCase().includes(phrase)));
+  ].some((value) => normalizeEvidenceSearch(value).includes(phrase)) ||
+    (file.kind === "local" && file.evidence.searchText?.includes(phrase)));
   const visible = searched.filter((file) => matchesFilter(file, filter));
   const inSource = files.find((file) => file.id === sourceId);
   const selected = inSource ?? visible.find((file) => file.id === selectedId) ?? visible[0] ?? null;
+  const sizes = files.map(knownSize);
+  const totalSize = sizes.every((size) => size !== null)
+    ? sizes.reduce<number>((total, size) => total + (size ?? 0), 0)
+    : null;
 
   /** Filters to an import and returns to the file list. */
   function chooseBatch(id: string | null) {
     setBatchId(id);
     setSelectedId(null);
     setSourceId(null);
+    setSourcePin(null);
   }
 
-  /** Opens one selected file in its safe source view. */
-  function openSource(id: string) {
+  /** Opens one selected file in its safe source view, optionally with one extracted value pinned. */
+  function openSource(id: string, pin: string | null = null) {
     setSelectedId(id);
     setSourceId(id);
+    setSourcePin(pin);
   }
 
   return (
-    <section className="evidence-panel" role="dialog" aria-label="Evidence">
+    <section ref={panelRef} className="evidence-panel" role="dialog" aria-label="Evidence" tabIndex={-1}>
       <header className="evidence-header">
         <div className="evidence-title-group">
           <h1>Evidence</h1>
           <span title={caseName}>{caseName} · {countText(files.length, "file")} · {countText(batches.length, "import")}</span>
         </div>
         <label className="evidence-search">
-          <Search size={15} aria-hidden="true" />
+          <Search size={14} aria-hidden="true" />
           <input
-            ref={searchRef}
             type="search"
             aria-label="Search evidence"
             placeholder="Search files"
@@ -179,16 +213,19 @@ function EvidencePanel({
             const selectedFiles = Array.from(event.currentTarget.files ?? []);
             event.currentTarget.value = "";
             if (selectedFiles.length === 0) return;
-            setNotice(addFiles(selectedFiles));
+            const result = addFiles(selectedFiles);
+            setNotice(result.notice);
+            if (result.firstId === null) return;
             setQuery("");
             setFilter("all");
             chooseBatch(null);
+            setSelectedId(result.firstId);
           }}
         />
         <button type="button" className="evidence-button evidence-primary" onClick={() => uploadRef.current?.click()}>
-          <Plus size={15} aria-hidden="true" /> Add files
+          <Plus size={14} aria-hidden="true" /> Add files
         </button>
-        <button type="button" className="evidence-button evidence-close" aria-label="Close evidence" title="Close evidence" onClick={onClose}>
+        <button type="button" className="evidence-close" aria-label="Close evidence" title="Close evidence (Esc)" onClick={onClose}>
           <X size={17} aria-hidden="true" />
         </button>
       </header>
@@ -213,22 +250,27 @@ function EvidencePanel({
             <aside className="evidence-imports" aria-label="Imports">
               <h2>Imports</h2>
               <button className="evidence-import" aria-pressed={batchId === null} type="button" onClick={() => chooseBatch(null)}>
-                <span className="evidence-icon"><FolderOpen size={13} aria-hidden="true" /></span>
-                <span><strong>All files</strong><small>{countText(files.length, "file")}</small></span>
+                <span className="evidence-icon"><Layers size={12} aria-hidden="true" /></span>
+                <span>
+                  <strong>All files</strong>
+                  <small>{countText(files.length, "file")}{totalSize !== null && files.length > 0 && ` · ${evidenceSize(totalSize)}`}</small>
+                </span>
               </button>
               {batches.map((batch) => {
-                const size = files.filter((file) => file.batchId === batch.id).length;
-                const date = evidenceDate(batch.date);
+                const inBatch = files.filter((file) => file.batchId === batch.id);
+                const busy = inBatch.some((file) => busyIds.has(file.id));
+                const date = busy ? "Extracting…" : evidenceDate(batch.date);
+                const sub = [date, countText(inBatch.length, "file")].filter(Boolean).join(" · ");
                 return (
                   <button key={batch.id} type="button" className="evidence-import" aria-pressed={batchId === batch.id} onClick={() => chooseBatch(batch.id)}>
                     <span className="evidence-icon" data-tone={batch.kind === "held" ? "accent" : undefined}>
-                      {batch.kind === "upload" ? <Upload size={13} aria-hidden="true" /> : <FileText size={13} aria-hidden="true" />}
+                      {busy
+                        ? <LoaderCircle size={12} className="evidence-spin" aria-hidden="true" />
+                        : batch.kind === "held" ? <FileSearch size={12} aria-hidden="true" /> : <Upload size={12} aria-hidden="true" />}
                     </span>
                     <span>
-                      <strong title={batch.label}>{batch.label}</strong>
-                      <small title={[date, countText(size, "file")].filter(Boolean).join(" · ")}>
-                        {date && `${date} · `}{countText(size, "file")}
-                      </small>
+                      <strong>{batch.label}</strong>
+                      <small title={sub}>{sub}</small>
                     </span>
                   </button>
                 );
@@ -236,7 +278,7 @@ function EvidencePanel({
             </aside>
             <section className="evidence-list" aria-label="Evidence files">
               <div className="evidence-filter-wrap">
-                <div className="evidence-filters" role="group" aria-label="Filter files">
+                <div className="evidence-segmented" role="group" aria-label="Filter files">
                   {FILTERS.map(({ id, label }) => (
                     <button
                       type="button"
@@ -251,28 +293,26 @@ function EvidencePanel({
               </div>
               <div className="evidence-rows">
                 {visible.map((file) => {
-                  const { name, tone, Icon } = statusFor(file, busyIds.has(file.id));
+                  const busy = busyIds.has(file.id);
+                  const { name, tone, Icon } = statusFor(file, busy);
                   const filename = evidenceFilename(file);
-                  const subtitle = file.kind === "held"
-                    ? `${file.meta.entry_number} · PBC document`
-                    : file.kind === "released"
-                      ? `[${file.record.format.toUpperCase()}] ${file.record.title || file.record.path}`
-                      : `${EVIDENCE_ROLES[file.evidence.role].label} · ${evidenceSize(file.evidence.file.size)}`;
+                  const subtitle = rowSubtitle(file, busy);
                   return (
                     <button
                       className="evidence-file"
                       key={file.id}
                       type="button"
                       aria-pressed={selected?.id === file.id}
+                      title="Double-click to view in source"
                       onClick={() => setSelectedId(file.id)}
                       onDoubleClick={() => openSource(file.id)}
                     >
-                      <span className="evidence-icon"><EvidenceFileIcon file={file} size={15} /></span>
+                      <span className="evidence-icon"><EvidenceFileIcon file={file} size={14} /></span>
                       <span className="evidence-file-text">
                         <strong title={file.kind === "released" ? file.record.path : filename}>{filename}</strong><small title={subtitle}>{subtitle}</small>
                       </span>
                       <span className="evidence-status" data-tone={tone}>
-                        <Icon size={12} className={busyIds.has(file.id) ? "evidence-spin" : undefined} aria-hidden="true" /> {name}
+                        <Icon size={12} className={tone === "busy" ? "evidence-spin" : undefined} aria-hidden="true" /> {name}
                       </span>
                     </button>
                   );
@@ -291,9 +331,13 @@ function EvidencePanel({
             key={selected.id}
             file={selected}
             source={Boolean(inSource)}
+            sourcePin={sourcePin}
             busy={busyIds.has(selected.id)}
-            onViewSource={() => openSource(selected.id)}
-            onBack={() => setSourceId(null)}
+            onViewSource={(pin) => openSource(selected.id, pin ?? null)}
+            onBack={() => {
+              setSourceId(null);
+              setSourcePin(null);
+            }}
             onSelectLead={(id) => {
               onClose();
               onSelectLead(id);

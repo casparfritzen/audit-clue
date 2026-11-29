@@ -6,7 +6,7 @@ Overview:
     (inert document views), `reading` (Gemini reading + nine checks), `accuse` (2FA sign-off)
     and `cortea` (live meter and claims). Deleted endpoints (`/graph`, `/copilot`,
     `/demo-mode`) do not exist.
-    Hardening: 1 MiB body cap, loopback-only CORS, security headers on every answer,
+    Hardening: 1 MiB JSON body cap, loopback-only CORS, security headers on every answer,
     sanitized error bodies (`{ error, message }`), API docs off unless
     `AUDIT_CLUE_ENABLE_API_DOCS=true`, allowlisted identifiers, confined cache paths and
     bound SQL parameters only. Final PBC pulls and Final accusations stay locked unless
@@ -56,6 +56,7 @@ from backend.security import (
     validate_entry_number,
     validate_safe_id,
 )
+from evals.hydrogen_intake_app import UPLOAD_PATH, install_workbench_intake
 
 config.load_env_file()
 logger = logging.getLogger("audit_clue.backend")
@@ -88,7 +89,11 @@ app = FastAPI(
     lifespan=_lifespan,
 )
 
-app.add_middleware(RequestBodyLimit, max_bytes=config.MAX_REQUEST_BODY_BYTES)
+app.add_middleware(
+    RequestBodyLimit,
+    max_bytes=config.MAX_REQUEST_BODY_BYTES,
+    streamed_post_paths=frozenset({UPLOAD_PATH}),
+)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=list(config.CORS_ALLOWED_ORIGINS),
@@ -96,6 +101,7 @@ app.add_middleware(
     allow_methods=["GET", "POST", "OPTIONS"],
     allow_headers=["Content-Type", "Accept", "X-Request-Id"],
 )
+install_workbench_intake(app)
 
 
 @app.middleware("http")

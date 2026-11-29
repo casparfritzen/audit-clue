@@ -17,6 +17,7 @@ import Testing
 /// `TokenStore` held in memory.
 private final class InMemoryTokenStore: TokenStore {
     private let value: Mutex<String?>
+    private let deleteBlocked = Mutex(false)
 
     init(_ token: String? = nil) { value = Mutex(token) }
 
@@ -24,7 +25,13 @@ private final class InMemoryTokenStore: TokenStore {
 
     func read() throws -> String? { value.withLock { $0 } }
     func save(_ token: String) throws { value.withLock { $0 = token } }
-    func delete() throws { value.withLock { $0 = nil } }
+    /// Makes Keychain deletion fail or succeed for a sign-out recovery test.
+    func blockDeletion(_ blocked: Bool) { deleteBlocked.withLock { $0 = blocked } }
+
+    func delete() throws {
+        if deleteBlocked.withLock({ $0 }) { throw KeychainError.unexpectedStatus(-1) }
+        value.withLock { $0 = nil }
+    }
 }
 
 /// `HTTPTransport` that records every request and answers from a handler.
@@ -53,14 +60,41 @@ private final class StubAuthenticator: WebAuthenticator {
     let outcome: WebAuthenticationOutcome
     private(set) var openedURL: URL?
     private(set) var openedScheme: String?
+    var whileOpen: (() -> Void)?
 
     init(_ outcome: WebAuthenticationOutcome) { self.outcome = outcome }
 
     func authenticate(url: URL, callbackScheme: String) async throws -> WebAuthenticationOutcome {
         openedURL = url
         openedScheme = callbackScheme
+        whileOpen?()
         return outcome
     }
+}
+
+/// Lets the test revoke a session while a genuine verification request is still pending.
+private actor DelayedTransport: HTTPTransport {
+    let started: AsyncStream<Void>
+    private let startSignal: AsyncStream<Void>.Continuation
+    private var answer: CheckedContinuation<Void, Never>?
+
+    /// Creates a signal the test can await before revoking the session.
+    init() {
+        (started, startSignal) = AsyncStream.makeStream()
+    }
+
+    /// Holds a successful server reply until the test releases it.
+    func response(for request: URLRequest) async throws -> (Data, URLResponse) {
+        await withCheckedContinuation { continuation in
+            answer = continuation
+            startSignal.yield(())
+        }
+        return (Data(meOK.utf8), HTTPURLResponse(url: Config.Auth.meURL, statusCode: 200,
+                                                httpVersion: nil, headerFields: nil)!)
+    }
+
+    /// Releases the pending verification reply after the test changes the session.
+    func complete() { answer?.resume(); answer = nil }
 }
 
 private let meOK = #"{"ok":true,"authenticated":true,"kind":"google","email":"jon@example.com","name":"Jon Doe"}"#
@@ -196,6 +230,69 @@ struct AuthServiceTests {
         #expect(auth.state == .signedIn(email: "jon@example.com", name: "Jon Doe"))
         #expect(transport.requests.first?.value(forHTTPHeaderField: "Authorization") == "Bearer new-token")
         #expect(!auth.signingIn)
+    }
+
+    /// Rejects callback-provided identity unless the server confirms an authenticated Google user.
+    @Test func `callback identity cannot supply a missing or unauthorized server identity`() async throws {
+        let callback = try #require(URL(string: "auditclue://auth?token=test-session&email=user%40example.test"))
+        for body in [
+            #"{"authenticated":true,"kind":"google"}"#,
+            #"{"authenticated":false,"kind":"google","email":"user@example.test"}"#,
+            #"{"authenticated":true,"kind":"password","email":"user@example.test"}"#,
+        ] {
+            let tokenStore = InMemoryTokenStore()
+            let auth = AuthService(tokenStore: tokenStore, transport: StubTransport { _ in (200, body) })
+            await auth.signIn(using: StubAuthenticator(.callback(callback)))
+            #expect(!auth.isSignedIn)
+            #expect(auth.deviceLock.gate == .locked)
+            #expect(tokenStore.current == nil)
+        }
+    }
+
+    /// Revokes the session while the browser is open, then delivers its callback.
+    @Test func `a callback arriving after sign-out cannot replace the deleted token`() async throws {
+        let tokens = InMemoryTokenStore()
+        let transport = StubTransport { _ in (200, meOK) }
+        let auth = AuthService(tokenStore: tokens, transport: transport)
+        let url = try #require(URL(string: "auditclue://auth?token=test-session"))
+        let authenticator = StubAuthenticator(.callback(url))
+        authenticator.whileOpen = { auth.signOut() }
+        await auth.signIn(using: authenticator)
+        #expect(tokens.current == nil)
+        #expect(transport.requests.isEmpty)
+        #expect(auth.state == .signedOut(hint: nil))
+    }
+
+    /// Signs out while the server verifies a saved token, then delivers the successful reply.
+    @Test func `a delayed successful restore cannot reopen a signed-out workbench`() async {
+        let tokens = InMemoryTokenStore("test-session")
+        let transport = DelayedTransport()
+        let auth = AuthService(tokenStore: tokens, transport: transport)
+        let pending = Task { await auth.restore() }
+        for await _ in transport.started { break }
+        auth.signOut()
+        await transport.complete()
+        await pending.value
+        #expect(auth.state == .signedOut(hint: nil))
+        #expect(auth.deviceLock.gate == .locked)
+        #expect(tokens.current == nil)
+    }
+
+    /// Keeps a failed sign-out closed across relaunch and retries credential deletion.
+    @Test func `failed credential deletion cannot restore the old session on relaunch`() async throws {
+        let tokens = InMemoryTokenStore("test-session")
+        let transport = StubTransport { _ in (200, meOK) }
+        let defaults = try #require(UserDefaults(suiteName: "failed-clear.\(UUID().uuidString)"))
+        let auth = AuthService(tokenStore: tokens, transport: transport, defaults: defaults)
+        tokens.blockDeletion(true)
+        auth.signOut()
+        let relaunched = AuthService(tokenStore: tokens, transport: transport, defaults: defaults)
+        await relaunched.restore()
+        #expect(!relaunched.isSignedIn && transport.requests.isEmpty)
+        tokens.blockDeletion(false)
+        await relaunched.restore()
+        #expect(tokens.current == nil)
+        #expect(relaunched.state == .signedOut(hint: nil))
     }
 
     @Test func `cancel returns quietly to the gate`() async {

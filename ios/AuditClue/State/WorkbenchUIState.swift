@@ -6,11 +6,17 @@
 import Observation
 import SwiftUI
 
-/// The two stage tabs of a scheme.
+/// The persistent workbench destinations shared by the phone and tablet shells.
+enum WorkbenchTab: String, CaseIterable, Identifiable {
+    case schemes, evidence, signOff
+    var id: Self { self }
+}
+
+/// Sections of one scheme. The tablet displays checks and exhibits together.
 enum StageTab: String, CaseIterable, Identifiable, Sendable {
-    case checks, entries
+    case checks, exhibits, entries
     var id: String { rawValue }
-    var label: String { self == .checks ? "Checks" : "Entries" }
+    var label: String { rawValue.capitalized }
 }
 
 /// Which modal surface is open.
@@ -23,6 +29,9 @@ enum ActiveSheet: String, Identifiable, Sendable {
 @MainActor
 @Observable
 final class WorkbenchUIState {
+    var workbenchTab: WorkbenchTab = .schemes
+    var showClaims = false
+    var claimToReveal: String?
     var tabByKey: [String: StageTab] = [:]
     var docByKey: [String: String] = [:]
     var activeQuote: IndexedQuote?
@@ -41,9 +50,10 @@ final class WorkbenchUIState {
         "\(dataset.rawValue):\(leadId)"
     }
 
-    /// Tab for a scheme: the operator's choice, else Checks when documents are held, else Entries.
+    /// Remembers the operator’s section and maps exhibits into the combined iPad section.
     func tab(for lead: LeadDetail, dataset: DatasetKey) -> StageTab {
-        tabByKey[Self.key(dataset, lead.leadId)] ?? (lead.documents.isEmpty ? .entries : .checks)
+        let selected = tabByKey[Self.key(dataset, lead.leadId)] ?? .checks
+        return !isCompact && selected == .exhibits ? .checks : selected
     }
 
     /// Selected exhibit for a scheme, falling back to the first held document.
@@ -60,9 +70,11 @@ final class WorkbenchUIState {
         tabByKey[Self.key(dataset, lead.leadId)] = tab
     }
 
-    /// Opens one exhibit; on iPhone it pushes the document column.
+    /// Opens an exhibit in the phone segment or the tablet’s shared checks-and-exhibits section.
     func openDocument(_ documentId: String, lead: LeadDetail, dataset: DatasetKey) {
+        activeQuote = nil
         docByKey[Self.key(dataset, lead.leadId)] = documentId
+        setTab(isCompact ? .exhibits : .checks, lead: lead, dataset: dataset)
         compactColumn = .detail
     }
 
@@ -71,6 +83,7 @@ final class WorkbenchUIState {
         docByKey[Self.key(dataset, lead.leadId)] = quote.quote.documentId
         activeQuote = quote
         quoteJumpSeq += 1
+        setTab(isCompact ? .exhibits : .checks, lead: lead, dataset: dataset)
         compactColumn = .detail
     }
 

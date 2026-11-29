@@ -1,103 +1,174 @@
-// SignInView.swift
-// Sign-in gate shown before the workbench. One primary action, "Sign in with Google", which
-// opens the system web authentication sheet through `AuthService.signIn(using:)`. It also shows
-// the honest in-between states: checking a saved session, and "can't reach the sign-in server"
-// with Retry (the saved token is kept). Light editorial theme tokens from `Theme`; no logos,
-// no gradients, no sample data.
-
+// Native sign-in, biometric enrollment and returning-user unlock screens.
 import AuthenticationServices
 import SwiftUI
 
-/// Gate screen for every state except `.signedIn`.
+/// Brand lockup shared by sign-in, local unlock and the app-switcher cover.
+struct AuditClueBrand: View {
+    var large = false
+    var body: some View {
+        HStack(spacing: 10) {
+            RoundedRectangle(cornerRadius: 6).fill(Theme.ink)
+                .frame(width: large ? 26 : 24, height: large ? 26 : 24)
+                .accessibilityHidden(true)
+            Text("Audit Clue").font(Theme.ui(large ? 19 : 17, weight: .semibold))
+        }
+    }
+}
+
+/// Opens the secure Google sheet and offers local biometrics after verified sign-in.
 struct SignInView: View {
     @Environment(AuthService.self) private var auth
-    @Environment(\.webAuthenticationSession) private var webAuthenticationSession
+    @Environment(\.webAuthenticationSession) private var webSession
 
     var body: some View {
-        ZStack {
-            Theme.canvas.ignoresSafeArea()
-            VStack(alignment: .leading, spacing: 20) {
-                VStack(alignment: .leading, spacing: 8) {
-                    SectionCaption(text: "Audit Clue")
-                    Text(title)
-                        .font(.system(size: 28, weight: .semibold))
-                        .foregroundStyle(Theme.ink)
-                        .fixedSize(horizontal: false, vertical: true)
+        GeometryReader { frame in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 28) {
+                    AuditClueBrand()
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text(heading)
+                            .font(Theme.title(38))
+                            .accessibilityAddTraits(.isHeader)
+                        Text(subtitle)
+                            .font(Theme.ui(16)).foregroundStyle(Theme.ink2)
+                    }
+                    content
+                    VStack(alignment: .leading, spacing: 18) {
+                        Rectangle().fill(Theme.line).frame(height: 1)
+                        Text("Access is limited to approved team accounts.")
+                            .font(Theme.ui(13)).foregroundStyle(Theme.mute)
+                    }
                 }
-                content
+                .frame(maxWidth: 400, alignment: .leading)
+                .padding(.horizontal, 28)
+                .padding(.top, 32).padding(.bottom, 60)
+                .frame(maxWidth: .infinity, minHeight: frame.size.height, alignment: .center)
             }
-            .frame(maxWidth: 400, alignment: .leading)
-            .padding(.horizontal, 28)
-            .padding(.vertical, 32)
+            .scrollBounceBehavior(.basedOnSize)
         }
+        .foregroundStyle(Theme.ink)
+        .background(Theme.canvas.ignoresSafeArea())
     }
 
-    private var title: String {
-        switch auth.state {
-        case .unreachable: "Can't reach the sign-in server"
-        default: "Sign in to the workbench"
-        }
+    private var heading: String {
+        if case .unreachable = auth.state { return "Can’t reach the sign-in server" }
+        return "Sign in to your workbench"
     }
 
-    @ViewBuilder
-    private var content: some View {
+    private var subtitle: String {
+        if case .unreachable = auth.state { return "Your saved session is on this device. Retry to confirm it and open your workbench." }
+        return "Use your firm’s Google Workspace account to open your schemes, evidence and drafts."
+    }
+
+    @ViewBuilder private var content: some View {
         switch auth.state {
-        case .checking:
-            HStack(spacing: 10) {
-                ProgressView().controlSize(.small)
-                Text(auth.signingIn ? "Confirming your sign-in…" : "Checking your saved session…")
-                    .font(.system(size: 15)).foregroundStyle(Theme.inkBody)
-            }
-            .frame(minHeight: 44)
-        case .unreachable(let detail):
-            unreachable(detail)
-        case .signedOut(let hint):
-            signedOut(hint)
         case .signedIn:
-            EmptyView()
+            offer
+        case .unreachable(let detail):
+            VStack(alignment: .leading, spacing: 12) {
+                Text(detail).font(Theme.ui(14)).foregroundStyle(Theme.bad)
+                Button { Task { await auth.restore() } } label: { Text("Retry").frame(maxWidth: .infinity) }
+                    .buttonStyle(PrimaryButtonStyle())
+                Button { auth.signOut() } label: {
+                    Text("Use a different account").font(Theme.ui(15)).frame(minHeight: 44).contentShape(.rect)
+                }
+            }
+        case .checking where !auth.signingIn:
+            HStack(spacing: 12) {
+                ProgressView()
+                Text("Checking your saved session…").font(Theme.ui(15)).foregroundStyle(Theme.ink2)
+            }.frame(minHeight: 52)
+        default:
+            VStack(alignment: .leading, spacing: 12) {
+                if case .signedOut(let hint?) = auth.state {
+                    Banner(tone: .warn, title: hint)
+                }
+                Button {
+                    Task { await auth.signIn(using: SystemWebAuthenticator(session: webSession)) }
+                } label: {
+                    HStack(spacing: 12) {
+                        if auth.signingIn { ProgressView().controlSize(.small) }
+                        else { Image("GoogleMark").resizable().scaledToFit().frame(width: 18, height: 18).accessibilityHidden(true) }
+                        Text(auth.signingIn ? "Signing in…" : "Continue with Google").font(Theme.ui(16, weight: .medium))
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .background(Theme.paper, in: .rect(cornerRadius: 14))
+                    .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(Theme.strongBorder) }
+                    .opacity(auth.signingIn ? 0.6 : 1)
+                }
+                .buttonStyle(.plain)
+                .disabled(auth.signingIn)
+                .accessibilityIdentifier("googleSignIn")
+            }
         }
     }
 
-    private func signedOut(_ hint: String?) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Use your team Google account. Google opens in a secure system sheet.")
-                .font(.system(size: 15)).foregroundStyle(Theme.inkBody)
-                .fixedSize(horizontal: false, vertical: true)
-            if let hint {
-                Banner(tone: .warn, title: hint)
+    private var offer: some View {
+        let lock = auth.deviceLock
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 12) {
+                Image(systemName: lock.method.icon).font(.system(size: 22))
+                    .frame(width: 44, height: 44).background(Theme.buttonSecondary, in: .rect(cornerRadius: 12))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Unlock with \(lock.method.name) next time?").font(Theme.ui(16, weight: .medium))
+                    Text("You stay signed in to Google. \(lock.method.name) opens the app when you come back.")
+                        .font(Theme.ui(14)).foregroundStyle(Theme.ink2)
+                }
             }
-            Button {
-                Task { await auth.signIn(using: SystemWebAuthenticator(session: webAuthenticationSession)) }
-            } label: {
-                Text(auth.signingIn ? "Opening Google…" : "Sign in with Google")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(PrimaryButtonStyle())
-            .disabled(auth.signingIn)
-            Text("Access is limited to allowlisted team accounts.")
-                .font(.system(size: 13)).foregroundStyle(Theme.ink3)
-                .fixedSize(horizontal: false, vertical: true)
+            if let message = lock.message { Text(message).font(Theme.ui(14)).foregroundStyle(Theme.bad) }
+            Button { Task { await lock.verify() } } label: {
+                Text(lock.verifying ? "Verifying…" : "Turn on \(lock.method.name)").frame(maxWidth: .infinity)
+            }.buttonStyle(PrimaryButtonStyle()).disabled(lock.verifying)
+            Button { lock.disable() } label: {
+                Text("Not now").font(Theme.ui(15)).foregroundStyle(Theme.ink2)
+                    .frame(maxWidth: .infinity, minHeight: 44).contentShape(.rect)
+            }.buttonStyle(.plain)
         }
+        .padding(18)
+        .background(Theme.paper, in: .rect(cornerRadius: 16))
+        .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(Theme.cardBorder) }
     }
+}
 
-    private func unreachable(_ detail: String) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Your saved session is kept. Audit Clue needs the sign-in server to confirm it before the workbench opens.")
-                .font(.system(size: 15)).foregroundStyle(Theme.inkBody)
-                .fixedSize(horizontal: false, vertical: true)
-            Text(detail)
-                .font(.system(size: 13)).foregroundStyle(Theme.bad)
-                .fixedSize(horizontal: false, vertical: true)
-            Text(Config.Auth.host)
-                .font(Theme.mono(12)).foregroundStyle(Theme.ink2)
-                .lineLimit(2)
-                .textSelection(.enabled)
-            Button {
-                Task { await auth.restore() }
-            } label: {
-                Text("Retry").frame(maxWidth: .infinity)
+/// Keeps all workbench content behind the returning user's real device challenge.
+struct WorkbenchUnlockView: View {
+    @Environment(AuthService.self) private var auth
+
+    var body: some View {
+        let lock = auth.deviceLock
+        let done = lock.gate == .unlocked
+        let title = done ? "Unlocked" : lock.verifying ? (lock.method == .face ? "Looking for you…" : "Verifying…") : "Unlock with \(lock.method.name)"
+        ScrollView {
+            VStack(spacing: 28) {
+                AuditClueBrand(large: true)
+                Button { Task { await lock.verify() } } label: {
+                    Image(systemName: done ? "checkmark" : lock.method.icon)
+                        .symbolEffect(.pulse, isActive: lock.verifying && !done)
+                        .font(.system(size: 44, weight: .regular)).foregroundStyle(done ? Theme.ok : Theme.ink)
+                        .frame(width: 96, height: 96)
+                        .background(Theme.paper, in: .rect(cornerRadius: 28))
+                        .overlay { RoundedRectangle(cornerRadius: 28).strokeBorder(Theme.strongBorder) }
+                }
+                .buttonStyle(.plain).disabled(lock.verifying).accessibilityLabel(title)
+                VStack(spacing: 4) {
+                    Text(title).font(Theme.ui(17, weight: .medium))
+                    Text([auth.name, auth.email].compactMap { $0 }.joined(separator: " · "))
+                        .font(Theme.ui(14)).foregroundStyle(Theme.ink2)
+                    if let message = lock.message {
+                        Text(message).font(Theme.ui(14)).foregroundStyle(Theme.bad).padding(.top, 8)
+                    }
+                }.multilineTextAlignment(.center)
+                Button { auth.signOut() } label: {
+                    Text("Use a different account").font(Theme.ui(15)).foregroundStyle(Theme.ink2)
+                        .padding(.horizontal, 16).frame(minHeight: 44).contentShape(.rect)
+                }.buttonStyle(.plain)
             }
-            .buttonStyle(PrimaryButtonStyle())
+            .padding(32)
+            .frame(maxWidth: .infinity)
         }
+        .defaultScrollAnchor(.center, for: .alignment)
+        .scrollBounceBehavior(.basedOnSize)
+        .foregroundStyle(Theme.ink)
+        .background(Theme.canvas.ignoresSafeArea())
     }
 }

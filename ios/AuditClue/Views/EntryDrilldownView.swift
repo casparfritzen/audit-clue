@@ -26,36 +26,40 @@ struct EntryDrilldownView: View {
         if let message = state.errorMessage, state.value == nil {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Ledger lines for \(entryNumber) unavailable — \(message)")
-                    .font(.system(size: 13)).foregroundStyle(Theme.bad)
+                    .font(Theme.ui(13)).foregroundStyle(Theme.bad)
                 Button("Retry lookup") { attempt += 1 }
-                    .font(.system(size: 13, weight: .medium))
+                    .font(Theme.ui(13, weight: .medium))
             }
         } else if let data = state.value {
             if data.rows.isEmpty {
-                Text("ClickHouse returned 0 lines for \(entryNumber).").font(.system(size: 13)).foregroundStyle(Theme.ink3)
+                Text("ClickHouse returned 0 lines for \(entryNumber).").font(Theme.ui(13)).foregroundStyle(Theme.ink3)
             } else {
                 lines(data)
             }
         } else {
             HStack(spacing: 6) {
                 ProgressView().controlSize(.small)
-                Text("Reading \(entryNumber) from ClickHouse…").font(.system(size: 13)).foregroundStyle(Theme.ink3)
+                Text("Reading \(entryNumber) from ClickHouse…").font(Theme.ui(13)).foregroundStyle(Theme.ink3)
             }
         }
     }
 
     private func load() async {
-        let key = "\(store.dataset.rawValue):\(entryNumber)"
+        let dataset = store.dataset
+        let origin = store.backendURL
+        let key = "\(dataset.rawValue):\(entryNumber)"
         if let cached = store.entryCache[key] {
             state = .loaded(cached)
             return
         }
         state = .loading(previous: nil)
         do {
-            let response = try await store.client.entry(store.dataset, entryNumber: entryNumber)
+            let response = try await store.client.entry(dataset, entryNumber: entryNumber)
+            guard !Task.isCancelled, store.dataset == dataset, store.backendURL == origin else { return }
             store.entryCache[key] = response
             state = .result(response, isEmpty: response.rows.isEmpty)
         } catch {
+            guard !Task.isCancelled else { return }
             state = .failure(error, previous: nil)
         }
     }
@@ -64,14 +68,14 @@ struct EntryDrilldownView: View {
         let (shared, varying) = split(data)
         return VStack(alignment: .leading, spacing: 8) {
             Text("\(Format.plural(data.rows.count, "line")) · ClickHouse")
-                .font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.ink2)
+                .font(Theme.ui(12, weight: .semibold)).foregroundStyle(Theme.ink2)
             FlowText(pairs: shared.filter { !$0.1.isEmpty })
             if !varying.isEmpty {
                 ScrollView(.horizontal) {
                     Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 6) {
                         GridRow {
                             ForEach(varying, id: \.self) { column in
-                                Text(column).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.ink3)
+                                Text(column).font(Theme.ui(12, weight: .semibold)).foregroundStyle(Theme.ink3)
                                     .gridColumnAlignment(Self.isAmount(column) ? .trailing : .leading)
                             }
                         }
@@ -136,6 +140,6 @@ private struct FlowText: View {
             if index > 0 { text = text + Text("   ") }
             text = text + Text("\(pair.0): ").foregroundStyle(Theme.ink3) + Text(pair.1).foregroundStyle(Theme.ink)
         }
-        return text.font(.system(size: 13)).fixedSize(horizontal: false, vertical: true)
+        return text.font(Theme.ui(13)).fixedSize(horizontal: false, vertical: true)
     }
 }

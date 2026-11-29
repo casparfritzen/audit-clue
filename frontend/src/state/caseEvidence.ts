@@ -9,7 +9,9 @@ import {
   extractEvidence,
   MAX_CASE_BYTES,
   MAX_CASE_FILES,
+  supportsConnectedIntake,
   validateEvidence,
+  wasReadByModel,
   type EvidenceField,
   type ImportedCase,
   type ImportedEvidence,
@@ -27,7 +29,7 @@ export type EvidenceScope =
     }
   | { kind: "imported"; caseData: ImportedCase };
 
-interface EvidenceHistory {
+export interface EvidenceHistory {
   action: string;
   date: string | null;
   detail: string;
@@ -72,11 +74,17 @@ interface ReleasedEvidenceFile {
 
 export type EvidenceFile = LocalEvidenceFile | HeldEvidenceFile | ReleasedEvidenceFile;
 
-interface EvidenceBatch {
+export interface EvidenceBatch {
   id: string;
   label: string;
   date: string | null;
   kind: "upload" | "held" | "released";
+}
+
+/** Reports a rejected batch and the first queued file, which the library selects. */
+export interface AddFilesResult {
+  notice: string | null;
+  firstId: string | null;
 }
 
 const MAX_PARALLEL_READS = 4;
@@ -135,8 +143,11 @@ export function isEmptyTable(evidence: ImportedEvidence): boolean {
 
 /** Names the actual local parser outcome in persistent session history. */
 function extractionEvent(evidence: ImportedEvidence, verb: string, date: string | null): EvidenceHistory {
+  const byModel = wasReadByModel(evidence);
+  const read = verb === "Re-extracted" ? "Re-read by model" : "Read by model";
   return {
-    action: evidence.status === "extracted" ? verb : evidence.status === "failed" ? "Couldn't be read" : "Awaiting extraction",
+    action: evidence.status === "extracted" ? (byModel ? read : verb)
+      : evidence.status === "failed" ? "Parser couldn't read it" : "Not extracted",
     date,
     detail: [evidence.parser, evidence.detail].filter(Boolean).join(" · "),
   };
@@ -151,7 +162,7 @@ function importedFiles(caseData: ImportedCase): LocalEvidenceFile[] {
     addedAt: caseData.importedAt,
     evidence,
     history: [
-      { action: "Initial bundle imported", date: caseData.importedAt, detail: evidence.file.name },
+      { action: "Uploaded", date: caseData.importedAt, detail: "Initial bundle" },
       extractionEvent(evidence, "Extracted", null),
     ],
   }));
@@ -285,18 +296,18 @@ export function useCaseEvidence(scope: EvidenceScope, open: boolean) {
     setChangesByCase((all) => ({ ...all, [scopeKey]: apply(all[scopeKey] ?? EMPTY_CHANGES) }));
   }, [scopeKey]);
 
-  /** Adds a batch immediately and replaces pending rows with real extraction outcomes. */
-  const addFiles = (selected: File[]): string | null => {
-    if (selected.length === 0) return null;
+  /** Adds a "Manual upload" batch immediately and replaces pending rows with real extraction outcomes. */
+  const addFiles = (selected: File[]): AddFilesResult => {
+    if (selected.length === 0) return { notice: null, firstId: null };
     const supported = selected.filter((file) => validateEvidence(file) === null);
-    if (supported.length === 0) return validateEvidence(selected[0]);
+    if (supported.length === 0) return { notice: validateEvidence(selected[0]), firstId: null };
     const local = files.filter((file) => file.kind === "local");
     if (local.length + supported.length > MAX_CASE_FILES) {
-      return `A case can keep up to ${MAX_CASE_FILES} files in this session.`;
+      return { notice: `A case can keep up to ${MAX_CASE_FILES} files in this session.`, firstId: null };
     }
     const bytes = local.reduce((total, file) => total + file.evidence.file.size, 0)
       + supported.reduce((total, file) => total + file.size, 0);
-    if (bytes > MAX_CASE_BYTES) return "This batch exceeds the case's 256 MB session limit.";
+    if (bytes > MAX_CASE_BYTES) return { notice: "This batch exceeds the case's 256 MB session limit.", firstId: null };
 
     const id = crypto.randomUUID();
     const date = new Date().toISOString();
@@ -318,7 +329,7 @@ export function useCaseEvidence(scope: EvidenceScope, open: boolean) {
           source: null,
           parser: null,
         },
-        history: [{ action: "Uploaded", date, detail: file.name }],
+        history: [{ action: "Uploaded", date, detail: "Manual upload" }],
       };
     });
     for (const file of queued) processing.current.add(file.id);
@@ -331,7 +342,10 @@ export function useCaseEvidence(scope: EvidenceScope, open: boolean) {
       for (const file of queued) await extractLocal(file, file.evidence.file, "Extracted");
     })();
     const ignored = selected.length - supported.length;
-    return ignored === 0 ? null : `${ignored} invalid ${ignored === 1 ? "file was" : "files were"} skipped.`;
+    return {
+      notice: ignored === 0 ? null : `${ignored} invalid ${ignored === 1 ? "file was" : "files were"} skipped.`,
+      firstId: queued[0]?.id ?? null,
+    };
   };
 
   /** Stores one new parse result, retaining the file's prior history. */
@@ -342,12 +356,15 @@ export function useCaseEvidence(scope: EvidenceScope, open: boolean) {
       : [{ action: "New version", date: startedAt, detail: original.name }];
     let evidence: ImportedEvidence;
     try {
-      evidence = await extractEvidence({ id: file.id, file: original, role: file.evidence.role });
+      evidence = await extractEvidence({
+        id: file.id, file: original, role: file.evidence.role, intakeType: file.evidence.intakeType,
+      });
     } catch {
       evidence = {
         id: file.id,
         file: original,
         role: file.evidence.role,
+        intakeType: file.evidence.intakeType,
         status: "failed",
         fields: [],
         detail: "The browser couldn't read this file.",
@@ -368,10 +385,13 @@ export function useCaseEvidence(scope: EvidenceScope, open: boolean) {
     setBusyIds(new Set(processing.current));
   };
 
-  /** Re-extracts or replaces one browser-local file without mutating shared evidence. */
+  /** Re-extracts or replaces a file using the processing mode selected at import. */
   const updateFile = (file: LocalEvidenceFile, original = file.evidence.file): string | null => {
     const invalid = validateEvidence(original);
     if (invalid) return invalid;
+    if (file.evidence.intakeType && !supportsConnectedIntake(original)) {
+      return "Choose a PDF, PNG, JPEG, CSV, JSON, or XLSX file for connected extraction.";
+    }
     if (original !== file.evidence.file) {
       const retainedBytes = files.reduce((total, item) =>
         item.kind === "local" && item.id !== file.id ? total + item.evidence.file.size : total, 0);

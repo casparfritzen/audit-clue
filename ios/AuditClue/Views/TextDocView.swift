@@ -21,7 +21,7 @@ struct TextDocView: View {
             mailThread(thread)
         } else if blocks.isEmpty {
             Text("The server extracted 0 text blocks from this file.")
-                .font(.system(size: 14)).foregroundStyle(Theme.ink3)
+                .font(Theme.ui(14)).foregroundStyle(Theme.ink3)
         } else {
             prose
         }
@@ -40,15 +40,15 @@ struct TextDocView: View {
         return VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 3) {
                 HighlightedText.make(thread.subject, quotes: quotes, activeQuoteIndex: activeQuoteIndex)
-                    .font(.system(size: size(17), weight: .semibold)).foregroundStyle(Theme.ink)
-                Text(thread.metaLine).font(.system(size: size(13))).foregroundStyle(Theme.ink3)
+                    .font(Theme.ui(size(17), weight: .semibold)).foregroundStyle(Theme.ink)
+                Text(thread.metaLine).font(Theme.ui(size(13))).foregroundStyle(Theme.ink3)
             }
             ForEach(Array(thread.messages.enumerated()), id: \.offset) { index, message in
                 let matches = Highlight.rowMatches([message.fromRaw, message.subjectRaw] + message.paragraphs, quotes: quotes)
                 let isActor = !actorName.isEmpty && message.fromName == actorName
                 HStack(alignment: .top, spacing: 10) {
                     Text(DocHelpers.initials(message.fromName))
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(Theme.ui(12, weight: .semibold))
                         .foregroundStyle(isActor ? Theme.roseInk : Theme.ink2)
                         .frame(width: 30, height: 30)
                         .background(isActor ? Theme.roseRow : Theme.line, in: Circle())
@@ -56,25 +56,25 @@ struct TextDocView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
                             HighlightedText.make(message.fromName, quotes: quotes, activeQuoteIndex: activeQuoteIndex)
-                                .font(.system(size: size(14), weight: .semibold)).foregroundStyle(Theme.ink)
+                                .font(Theme.ui(size(14), weight: .semibold)).foregroundStyle(Theme.ink)
                             if isActor {
                                 Text(store.dataset == .final ? "Named actor" : "Proven actor")
-                                    .font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.roseInk)
+                                    .font(Theme.ui(12, weight: .medium)).foregroundStyle(Theme.roseInk)
                                     .padding(.horizontal, 5).padding(.vertical, 1)
                                     .background(Theme.roseRow, in: RoundedRectangle(cornerRadius: 4))
                             }
                             Spacer(minLength: 4)
                             if !message.sentLabel.isEmpty {
-                                Text(message.sentLabel).font(.system(size: size(12))).foregroundStyle(Theme.ink3)
+                                Text(message.sentLabel).font(Theme.ui(size(12))).foregroundStyle(Theme.ink3)
                             }
                         }
                         if !message.toName.isEmpty {
                             Text("\(index == 0 ? "to" : "replied to") \(message.toName)")
-                                .font(.system(size: size(12))).foregroundStyle(Theme.ink3)
+                                .font(Theme.ui(size(12))).foregroundStyle(Theme.ink3)
                         }
                         if message.hasOwnSubject {
                             HighlightedText.make(message.subjectRaw, quotes: quotes, activeQuoteIndex: activeQuoteIndex)
-                                .font(.system(size: size(13), weight: .medium)).foregroundStyle(Theme.ink2)
+                                .font(Theme.ui(size(13), weight: .medium)).foregroundStyle(Theme.ink2)
                         }
                         ForEach(Array(message.paragraphs.enumerated()), id: \.offset) { pIndex, paragraph in
                             let pMatches = Highlight.rowMatches([paragraph], quotes: quotes)
@@ -82,7 +82,7 @@ struct TextDocView: View {
                                 && paragraph.range(of: "^(thanks|regards|best|cheers|thank you)",
                                                    options: [.regularExpression, .caseInsensitive]) != nil
                             HighlightedText.make(paragraph, quotes: quotes, activeQuoteIndex: activeQuoteIndex)
-                                .font(.system(size: size(14)))
+                                .font(Theme.ui(size(15.5))).lineSpacing(4)
                                 .foregroundStyle(signature ? Theme.ink3 : Theme.inkBody)
                                 .fixedSize(horizontal: false, vertical: true)
                                 .id(anchor(pMatches) ?? "p-\(index)-\(pIndex)")
@@ -127,7 +127,7 @@ struct TextDocView: View {
                 switch group {
                 case .paragraph(let text):
                     HighlightedText.make(text, quotes: quotes, activeQuoteIndex: activeQuoteIndex)
-                        .font(.system(size: size(14))).foregroundStyle(Theme.inkBody)
+                        .font(Theme.ui(size(14))).foregroundStyle(Theme.inkBody)
                         .fixedSize(horizontal: false, vertical: true)
                         .id(anchor(Highlight.rowMatches([text], quotes: quotes)) ?? "g-\(gIndex)")
                 case .rows(let rows):
@@ -147,17 +147,17 @@ struct TextDocView: View {
         return Group2 {
             if cells.count == 2 {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text(verbatim: cells[0]).font(.system(size: size(13))).foregroundStyle(Theme.ink3)
+                    Text(verbatim: cells[0]).font(Theme.ui(size(13))).foregroundStyle(Theme.ink3)
                         .frame(width: 120 * zoom, alignment: .leading)
                     HighlightedText.make(cells[1], quotes: quotes, activeQuoteIndex: activeQuoteIndex)
-                        .font(.system(size: size(13))).foregroundStyle(Theme.ink)
+                        .font(Theme.ui(size(13))).foregroundStyle(Theme.ink)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             } else {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     ForEach(Array(cells.enumerated()), id: \.offset) { _, cell in
                         HighlightedText.make(cell, quotes: quotes, activeQuoteIndex: activeQuoteIndex)
-                            .font(.system(size: size(13))).foregroundStyle(Theme.ink)
+                            .font(Theme.ui(size(13))).foregroundStyle(Theme.ink)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }

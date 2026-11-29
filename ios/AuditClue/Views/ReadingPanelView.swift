@@ -12,13 +12,11 @@ struct ReadingPanelView: View {
     @Environment(WorkbenchStore.self) private var store
     @Environment(WorkbenchUIState.self) private var ui
     let lead: LeadDetail
-    @State private var filter: CheckStatus?
     @State private var closedGroups: Set<String> = ["quotes"]
     @State private var openChecks: Set<String> = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            if !lead.documents.isEmpty { exhibits }
             if let reading = lead.reading {
                 readingBody(reading)
             } else {
@@ -26,238 +24,122 @@ struct ReadingPanelView: View {
             }
         }
         .padding(16)
-        .onChange(of: lead.leadId) { filter = nil }
+        .onChange(of: lead.leadId) { openChecks = []; closedGroups = ["quotes"] }
     }
-
-    // MARK: Exhibits
-
-    private var exhibits: some View {
-        let selected = ui.documentId(for: lead, dataset: store.dataset)
-        return VStack(alignment: .leading, spacing: 6) {
-            SectionCaption(text: "Held exhibits")
-            ForEach(Array(lead.documents.enumerated()), id: \.element.documentId) { index, doc in
-                Button {
-                    ui.openDocument(doc.documentId, lead: lead, dataset: store.dataset)
-                } label: {
-                    HStack(spacing: 8) {
-                        Text(DocHelpers.exhibitLetter(index))
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundStyle(Theme.roseInk)
-                            .frame(width: 22, height: 22)
-                            .background(Theme.roseRow, in: RoundedRectangle(cornerRadius: 4))
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(DocHelpers.displayName(doc.filename)).font(.system(size: 14, weight: .medium))
-                                .foregroundStyle(Theme.ink)
-                            Text("\(Format.contentTypeLabel(doc.contentType)) · \(doc.entryNumber)")
-                                .font(Theme.mono(12)).foregroundStyle(Theme.ink3)
-                        }
-                        Spacer()
-                        Image(systemName: "chevron.right").font(.system(size: 12)).foregroundStyle(Theme.ink3)
-                    }
-                    .padding(.horizontal, 10)
-                    .frame(minHeight: 44)
-                    .background(doc.documentId == selected ? Theme.selected : Theme.surfaceSubtle,
-                                in: RoundedRectangle(cornerRadius: 8))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Exhibit \(DocHelpers.exhibitLetter(index)), \(doc.filename)")
-            }
-        }
-    }
-
-    // MARK: Reading
 
     @ViewBuilder
+    /// Renders the server reading and the nine ordered checks.
     private func readingBody(_ reading: Reading) -> some View {
         let ordered = DraftRules.orderedChecks(reading)
         let byCode = Dictionary(ordered.map { ($0.check.code, $0) }, uniquingKeysWith: { first, _ in first })
         let blocking = ordered.filter { $0.check.status == .fail && Config.blockingChecks.contains($0.check.code) }
         let quotes = Highlight.indexQuotes(reading)
 
-        HStack(alignment: .firstTextBaseline) {
-            Text("Read \(Format.clock(reading.readAt))\(reading.cached ? " · cached" : "")")
-                .font(.system(size: 13)).foregroundStyle(Theme.ink2)
-            Spacer()
-            Text("\(reading.model) · \(reading.promptVersion)")
-                .font(Theme.mono(12)).foregroundStyle(Theme.ink3).lineLimit(1)
-        }
-        if store.readingUI == .loading {
-            Label("Re-reading \(Format.plural(lead.documents.count, "document"))… 0 PBC units.", systemImage: "hourglass")
-                .font(.system(size: 13)).foregroundStyle(Theme.ink2)
-        } else if case .unavailable(let message) = store.readingUI {
-            Banner(tone: .warn, title: "Re-read unavailable", detail: "\(message). The reading below is the last one the server returned.")
-        } else if case .failed(let message) = store.readingUI {
-            Banner(tone: .bad, title: "Re-read failed", detail: message)
-        }
-
-        filterBar(ordered)
-
         if !blocking.isEmpty {
-            Banner(tone: .bad,
-                   title: blocking.count == 1
-                       ? "Do not accuse — \(Config.checkLabel(blocking[0].check.code).lowercased()) failed"
-                       : "Do not accuse — \(blocking.count) checks failed",
+            Banner(tone: .bad, title: "Do not accuse — a blocking check failed",
                    detail: blocking.map(\.check.detail).joined(separator: "\n"))
         }
-
-        ForEach(Config.checkGroups) { group in
-            let items = group.codes.compactMap { byCode[$0] }
-            let visible = filter.map { status in items.filter { $0.check.status == status } } ?? items
-            if !visible.isEmpty {
-                checkGroup(id: group.id, label: group.label, items: items, visible: visible, quotes: quotes)
+        if store.readingUI == .loading {
+            ProgressView("Reading documents…").font(Theme.ui(13))
+        } else if case .unavailable(let message) = store.readingUI {
+            Banner(tone: .warn, title: "Reading unavailable", detail: message)
+        } else if case .failed(let message) = store.readingUI {
+            Banner(tone: .warn, title: "Reading failed", detail: message)
+        }
+        HStack {
+            Text(summary(ordered)).font(Theme.ui(13, weight: .medium))
+            Spacer()
+            Menu {
+                Text("\(reading.model) · \(reading.promptVersion)")
+                if !store.accuseLocked {
+                    Button("Re-read · 0 units") { store.runReading(force: true) }
+                        .disabled(store.readingUI == .loading)
+                }
+            } label: {
+                Text("Read \(Format.clock(reading.readAt))").font(Theme.ui(13)).foregroundStyle(Theme.ink3)
+                    .frame(minHeight: 44)
             }
+            .accessibilityLabel("Reading details and actions")
+        }
+        ForEach(Config.checkGroups) { group in
+            checkGroup(group.label, items: group.codes.compactMap { byCode[$0] }, quotes: quotes)
         }
         let extra = ordered.filter { !Config.checkOrder.contains($0.check.code) }
-        if !extra.isEmpty {
-            checkGroup(id: "other", label: "Other server checks", items: extra,
-                       visible: filter.map { status in extra.filter { $0.check.status == status } } ?? extra,
-                       quotes: quotes)
-        }
-        if let filter, !ordered.contains(where: { $0.check.status == filter }) {
-            Text("No checks with status “\(Semantics.check(filter).label.lowercased())”.")
-                .font(.system(size: 14)).foregroundStyle(Theme.ink3)
-        }
-
-        if filter == nil, !quotes.isEmpty { quotesGroup(quotes) }
+        if !extra.isEmpty { checkGroup("Other server checks", items: extra, quotes: quotes) }
+        if !quotes.isEmpty { quotesGroup(quotes) }
     }
 
-    private func filterBar(_ ordered: [OrderedCheck]) -> some View {
+    /// Summarizes every reported or missing check without interpreting unknown as a pass.
+    private func summary(_ ordered: [OrderedCheck]) -> String {
         let counts = Dictionary(grouping: ordered, by: \.check.status).mapValues(\.count)
-        let statuses: [CheckStatus] = (counts[.unknown] ?? 0) > 0 ? [.pass, .warn, .fail, .unknown] : [.pass, .warn, .fail]
-        return HStack(spacing: 6) {
-            ForEach(statuses, id: \.self) { status in
-                let semantic = Semantics.check(status)
-                let active = filter == status
-                Button {
-                    filter = active ? nil : status
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: semantic.symbol).font(.system(size: 12, weight: .bold))
-                            .foregroundStyle(Theme.color(semantic.tone))
-                        Text("\(counts[status] ?? 0)").font(Theme.mono(14, weight: .semibold)).foregroundStyle(Theme.ink)
-                    }
-                    .padding(.horizontal, 12)
-                    .frame(minHeight: 36)
-                    .background(active ? Theme.selected : Theme.paper, in: RoundedRectangle(cornerRadius: 7))
-                    .overlay(RoundedRectangle(cornerRadius: 7).stroke(active ? Theme.ink3 : Theme.cardBorder))
+        return [CheckStatus.pass, .warn, .fail, .unknown].compactMap { status in
+            guard let count = counts[status], count > 0 else { return nil }
+            return switch status {
+            case .pass: "\(count) passed"
+            case .warn: Format.plural(count, "warning")
+            case .fail: "\(count) failed"
+            case .unknown: "\(count) unknown"
+            }
+        }.joined(separator: " · ")
+    }
+
+    /// Collects related checks in a single card.
+    private func checkGroup(_ label: String, items: [OrderedCheck], quotes: [IndexedQuote]) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(label).font(Theme.ui(15, weight: .semibold)).foregroundStyle(Theme.ink2)
+            VStack(spacing: 0) {
+                ForEach(items) { item in
+                    checkRow(item.check, quotes: quotes)
+                    if item.id != items.last?.id { Divider() }
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("\(counts[status] ?? 0) \(semantic.label.lowercased())")
-                .accessibilityAddTraits(active ? .isSelected : [])
             }
-            if filter != nil {
-                Button("Clear") { filter = nil }.font(.system(size: 14)).foregroundStyle(Theme.ink2)
-            }
-            Spacer()
+            .background(Theme.paper, in: RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Theme.cardBorder))
         }
     }
 
-    private func checkGroup(id: String, label: String, items: [OrderedCheck], visible: [OrderedCheck],
-                            quotes: [IndexedQuote]) -> some View {
-        let closed = closedGroups.contains(id)
+    /// Expands one check and links to its source document when held.
+    private func checkRow(_ check: ReadingCheck, quotes: [IndexedQuote]) -> some View {
+        let semantic = Semantics.check(check.status)
+        let open = openChecks.contains(check.code)
+        let sourceIndex = check.source.flatMap { source in
+            lead.documents.firstIndex { $0.documentId == source || $0.filename == source || source.hasSuffix("/" + $0.filename) }
+        }
         return VStack(alignment: .leading, spacing: 0) {
             Button {
-                if closed { closedGroups.remove(id) } else { closedGroups.insert(id) }
+                if open { openChecks.remove(check.code) } else { openChecks.insert(check.code) }
             } label: {
                 HStack(spacing: 8) {
-                    Image(systemName: closed ? "chevron.right" : "chevron.down").font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Theme.ink3).frame(width: 14)
-                    Text(label).font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.ink)
-                    Spacer()
-                    HStack(spacing: 2) {
-                        ForEach(items) { item in
-                            RoundedRectangle(cornerRadius: 1.5)
-                                .fill(Theme.color(Semantics.check(item.check.status).tone))
-                                .frame(width: 14, height: 5)
-                        }
-                    }
-                    .accessibilityHidden(true)
-                    Text(DraftRules.groupSummary(items)).font(.system(size: 13)).foregroundStyle(Theme.ink2)
+                    Image(systemName: semantic.symbol).font(.footnote.weight(.semibold))
+                        .foregroundStyle(Theme.color(semantic.tone)).frame(width: 26, height: 26)
+                        .background(Theme.background(semantic.tone), in: Circle()).accessibilityHidden(true)
+                    Text(Config.checkLabel(check.code)).font(Theme.ui(15)).frame(maxWidth: .infinity, alignment: .leading)
+                    Text(semantic.label).font(Theme.ui(12)).foregroundStyle(Theme.color(semantic.tone))
+                    Image(systemName: open ? "chevron.up" : "chevron.down").font(.caption2).foregroundStyle(Theme.mute)
                 }
-                .frame(minHeight: 44)
-            }
-            .buttonStyle(.plain)
-            if !closed {
-                ForEach(visible) { item in
-                    checkRow(item, quotes: quotes)
-                    Divider()
-                }
-            }
-        }
-    }
-
-    private func checkRow(_ item: OrderedCheck, quotes: [IndexedQuote]) -> some View {
-        let check = item.check
-        let semantic = Semantics.check(check.status)
-        let key = "\(lead.leadId):\(check.code)"
-        let open = openChecks.contains(key)
-        let docIndex = check.source.flatMap { source in lead.documents.firstIndex { $0.filename == source } }
-        let doc = docIndex.map { lead.documents[$0] }
-        let matched = doc.flatMap { doc in
-            quotes.first { $0.quote.documentId == doc.documentId && $0.quote.verified != .notFound }
-        }
-        return VStack(alignment: .leading, spacing: 6) {
-            Button {
-                if open { openChecks.remove(key) } else { openChecks.insert(key) }
-            } label: {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Rectangle().fill(Theme.color(semantic.tone)).frame(width: 3, height: 16)
-                        .accessibilityHidden(true)
-                    Text(Config.checkLabel(check.code)).font(.system(size: 14)).foregroundStyle(Theme.ink)
-                        .multilineTextAlignment(.leading)
-                    Spacer(minLength: 6)
-                    StatusBadge(semantic: semantic)
-                }
-                .frame(minHeight: 40)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityHint(open ? "Hides the detail" : "Shows the detail")
-
-            HStack(spacing: 6) {
-                if let doc, let docIndex {
-                    Button("Exhibit \(DocHelpers.exhibitLetter(docIndex))") {
-                        ui.openDocument(doc.documentId, lead: lead, dataset: store.dataset)
-                    }
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(Theme.roseInk)
-                } else {
-                    Text(DocHelpers.shortSource(check.source)).font(.system(size: 12)).foregroundStyle(Theme.ink3)
-                }
-                Spacer()
-            }
-            .padding(.leading, 11)
-
+                .frame(minHeight: 48).contentShape(Rectangle())
+            }.buttonStyle(.plain).accessibilityValue(open ? "Expanded" : "Collapsed")
             if open {
-                Text(check.detail).font(.system(size: 13)).foregroundStyle(Theme.inkBody)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.leading, 11)
-                if let source = check.source {
-                    Text(source).font(Theme.mono(12)).foregroundStyle(Theme.ink3).padding(.leading, 11)
-                        .textSelection(.enabled)
-                }
-                if let matched, let docIndex {
+                Text(check.detail).font(Theme.ui(15)).foregroundStyle(Theme.inkBody)
+                if let index = sourceIndex {
+                    let doc = lead.documents[index]
                     Button {
-                        ui.focusQuote(matched, lead: lead, dataset: store.dataset)
+                        if let quote = quotes.first(where: { $0.quote.documentId == doc.documentId && DraftRules.isLocated($0.quote) }) {
+                            ui.focusQuote(quote, lead: lead, dataset: store.dataset)
+                        } else { ui.openDocument(doc.documentId, lead: lead, dataset: store.dataset) }
                     } label: {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("“\(matched.quote.text)”").font(.system(size: 13)).foregroundStyle(Theme.ink)
-                                .multilineTextAlignment(.leading)
-                            Text("Exhibit \(DocHelpers.exhibitLetter(docIndex)) →").font(.system(size: 12, weight: .medium))
-                                .foregroundStyle(Theme.roseInk)
-                        }
-                        .padding(10)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Theme.roseRow, in: RoundedRectangle(cornerRadius: 6))
-                    }
-                    .buttonStyle(.plain)
-                    .padding(.leading, 11)
+                        Label("Open Exhibit \(DocHelpers.exhibitLetter(index))", systemImage: "arrow.right")
+                            .font(Theme.ui(15, weight: .medium)).foregroundStyle(Theme.roseInk).frame(minHeight: 44)
+                    }.buttonStyle(.plain)
+                } else if let source = check.source {
+                    Text("Source: \(source)").font(Theme.ui(13)).foregroundStyle(Theme.mute).textSelection(.enabled)
+                        .padding(.vertical, 8)
                 }
             }
-        }
-        .padding(.vertical, 4)
+        }.padding(.horizontal, 10).padding(.bottom, open ? 6 : 0)
     }
 
+    /// Summarizes the reading’s quotes and expands their verification details on demand.
     private func quotesGroup(_ quotes: [IndexedQuote]) -> some View {
         let closed = closedGroups.contains("quotes")
         let notFound = quotes.filter { $0.quote.verified == .notFound }.count
@@ -268,10 +150,10 @@ struct ReadingPanelView: View {
                 HStack(spacing: 8) {
                     Image(systemName: closed ? "chevron.right" : "chevron.down").font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(Theme.ink3).frame(width: 14)
-                    Text("Quotes").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.ink)
+                    Text("Quotes").font(Theme.ui(15, weight: .semibold)).foregroundStyle(Theme.ink)
                     Spacer()
                     Text(notFound > 0 ? "\(notFound) not found" : "\(quotes.count) located")
-                        .font(.system(size: 13)).foregroundStyle(notFound > 0 ? Theme.bad : Theme.ink2)
+                        .font(Theme.ui(13)).foregroundStyle(notFound > 0 ? Theme.bad : Theme.ink2)
                 }
                 .frame(minHeight: 44)
             }
@@ -285,6 +167,7 @@ struct ReadingPanelView: View {
         }
     }
 
+    /// Displays the reported quote and links to its source when the exhibit is held.
     private func quoteRow(_ quote: IndexedQuote) -> some View {
         let verified = Semantics.quoteVerified(quote.quote.verified)
         let docIndex = lead.documents.firstIndex { $0.documentId == quote.quote.documentId }
@@ -295,13 +178,13 @@ struct ReadingPanelView: View {
             ui.focusQuote(quote, lead: lead, dataset: store.dataset)
         } label: {
             VStack(alignment: .leading, spacing: 6) {
-                Text("“\(quote.quote.text)”").font(.system(size: 14)).foregroundStyle(Theme.ink)
+                Text("“\(quote.quote.text)”").font(Theme.ui(14)).foregroundStyle(Theme.ink)
                     .multilineTextAlignment(.leading)
                 HStack(spacing: 6) {
                     StatusBadge(semantic: verified)
-                    Text(Semantics.quoteSupports(quote.quote.supports)).font(.system(size: 12)).foregroundStyle(Theme.ink3)
+                    Text(Semantics.quoteSupports(quote.quote.supports)).font(Theme.ui(12)).foregroundStyle(Theme.ink3)
                     Spacer()
-                    Text(docLabel).font(.system(size: 12)).foregroundStyle(Theme.ink2).lineLimit(1)
+                    Text(docLabel).font(Theme.ui(12)).foregroundStyle(Theme.ink2).lineLimit(1)
                 }
             }
             .padding(.vertical, 8)
@@ -312,6 +195,7 @@ struct ReadingPanelView: View {
             }
         }
         .buttonStyle(.plain)
+        .disabled(docIndex == nil)
     }
 
     // MARK: Empty states
@@ -321,15 +205,17 @@ struct ReadingPanelView: View {
         let docCount = lead.documents.count
         if docCount == 0 {
             StateMessage(title: "Nothing to check yet",
-                         detail: lead.state == .lookalike
-                             ? "A dated disclosure clears this scheme."
+                         detail: store.pbcLocked ? "Final is read-only. No checks were returned for this scheme." : lead.state == .lookalike
+                             ? lead.clearedReason ?? "The records cleared this look-alike."
                              : "The nine checks run on held documents. Pull one entry first.") {
                 if lead.state != .lookalike {
-                    Button("Go to Entries") { ui.setTab(.entries, lead: lead, dataset: store.dataset) }
+                    Button("Go to entries") { ui.setTab(.entries, lead: lead, dataset: store.dataset) }
                         .buttonStyle(SecondaryButtonStyle())
                         .padding(.top, 6)
                 }
             }
+        } else if store.accuseLocked {
+            StateMessage(title: "No reading on file", detail: "The Final case is read-only. Its held exhibits are available to review.")
         } else {
             switch store.readingUI {
             case .loading:

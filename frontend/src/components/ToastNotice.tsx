@@ -1,6 +1,7 @@
 /**
- * Floating bottom-center dark toast notification (Audit Clue Workbench v7).
- * Surfaces transient PBC pull outcomes, draft receipts, or action prompts with optional CTA.
+ * Floating bottom-centre toast (Audit Clue Workbench v8). Surfaces PBC pull outcomes, draft
+ * receipts and the delivery-unknown "Refresh usage" prompt. The toast is ink on light and light
+ * on dark, so its detail and hover colours use their own theme tokens.
  */
 import { X } from "lucide-react";
 
@@ -9,6 +10,8 @@ export interface ToastNoticeData {
   detail: string;
   actionLabel?: string;
   onAction?: () => void;
+  /** True while the action is running. The action button is hidden so it cannot fire twice. */
+  busy?: boolean;
 }
 
 export interface ToastNoticeProps {
@@ -16,25 +19,26 @@ export interface ToastNoticeProps {
   onDismiss: () => void;
 }
 
-/** Renders the centered dark status pill when a notice is active. */
+/** Renders the centred status toast when a notice is active. */
 export function ToastNotice({ notice, onDismiss }: ToastNoticeProps) {
   if (notice === null) return null;
 
   return (
     <div
       role="status"
-      className="absolute bottom-3 left-1/2 z-20 flex w-max max-w-[min(480px,calc(100%-24px))] -translate-x-1/2 items-center gap-3 rounded-[8px] bg-ink px-3 py-2 text-[12px] text-on-ink shadow-[0_10px_30px_rgb(0_0_0/0.24)]"
+      aria-busy={notice.busy || undefined}
+      className="absolute bottom-4 left-1/2 z-20 flex w-max max-w-[min(560px,calc(100%-24px))] -translate-x-1/2 items-center gap-3.5 rounded-[10px] bg-ink py-2 pr-2 pl-3.5 text-on-ink shadow-[0_10px_30px_var(--color-shadow-toast)]"
     >
-      <span className="min-w-0 text-[12px]">
+      <span className="min-w-0 text-[12.5px] [text-wrap:pretty]">
         <span className="font-medium">{notice.title}</span>
-        {notice.detail ? <span className="text-on-ink/80"> {notice.detail}</span> : null}
+        {notice.detail ? <span className="text-toast-detail"> {notice.detail}</span> : null}
       </span>
 
-      {notice.actionLabel && notice.onAction ? (
+      {notice.actionLabel && notice.onAction && !notice.busy ? (
         <button
           type="button"
           onClick={notice.onAction}
-          className="h-[24px] shrink-0 cursor-pointer rounded-[5px] border-none bg-paper px-2 text-[11.5px] font-medium whitespace-nowrap text-ink transition-colors hover:bg-selected"
+          className="h-[26px] shrink-0 cursor-pointer rounded-[6px] border-none bg-paper px-2.5 text-[12px] font-medium whitespace-nowrap text-ink transition-colors hover:bg-hover"
         >
           {notice.actionLabel}
         </button>
@@ -44,9 +48,9 @@ export function ToastNotice({ notice, onDismiss }: ToastNoticeProps) {
         type="button"
         onClick={onDismiss}
         aria-label="Dismiss"
-        className="grid h-[22px] w-[22px] shrink-0 cursor-pointer place-items-center rounded-[5px] border-none bg-transparent text-on-ink/80 transition-colors hover:bg-on-ink/15"
+        className="grid h-[24px] w-[24px] shrink-0 cursor-pointer place-items-center rounded-[6px] border-none bg-transparent text-toast-detail transition-colors hover:bg-toast-hover"
       >
-        <X size={12} aria-hidden="true" />
+        <X size={13} aria-hidden="true" />
       </button>
     </div>
   );
