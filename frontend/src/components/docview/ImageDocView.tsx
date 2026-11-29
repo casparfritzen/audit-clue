@@ -109,7 +109,7 @@ export function ImageDocView({
                 key={quote.index}
                 data-quote-index={quote.index}
                 className={`m-0 rounded-[5px] px-3 py-2 text-[12.5px] font-semibold leading-[1.48] text-ink wrap-anywhere ${
-                  isActive ? "bg-rose-row shadow-[inset_3px_0_0_#9F1239,inset_0_0_0_1px_#9F1239]" : "bg-canvas"
+                  isActive ? "bg-rose-row shadow-[inset_3px_0_0_var(--color-rose-ink),inset_0_0_0_1px_var(--color-rose-ink)]" : "bg-canvas"
                 }`}
               >
                 “{quote.text}”

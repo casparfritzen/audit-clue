@@ -1,0 +1,147 @@
+/* Centered workbench entry screen. Theme follows the workbench's semantic colors. */
+.acw-sign-in {
+  position: relative;
+  display: grid;
+  min-height: 100%;
+  height: 100dvh;
+  overflow: auto;
+  place-items: safe center;
+  padding: 70px 24px 32px;
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  font-size: 14.5px;
+  line-height: 1.45;
+}
+
+.acw-sign-in-theme {
+  position: absolute;
+  inset: 18px 18px auto auto;
+  display: grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border: 1px solid var(--color-line-strong);
+  border-radius: 9px;
+  background: var(--color-paper);
+  color: var(--color-ink-3);
+  cursor: pointer;
+}
+
+.acw-sign-in-theme:hover {
+  background: var(--color-hover);
+  color: var(--color-ink);
+}
+
+.acw-sign-in-content {
+  display: flex;
+  width: min(100%, 400px);
+  flex-direction: column;
+  gap: 28px;
+}
+
+.acw-sign-in-brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.acw-sign-in-brand span {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  border-radius: 5px;
+  background: var(--color-ink);
+}
+
+.acw-sign-in-copy {
+  display: grid;
+  gap: 10px;
+}
+
+.acw-sign-in-copy h1 {
+  font: 400 38px/1.1 var(--font-serif);
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+
+.acw-sign-in-copy p {
+  color: var(--color-ink-3);
+  text-wrap: pretty;
+}
+
+.acw-sign-in-actions {
+  display: grid;
+  gap: 12px;
+}
+
+.acw-sign-in-action {
+  display: flex;
+  min-height: 46px;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 0 16px;
+  border: 1px solid var(--color-line-strong);
+  border-radius: 10px;
+  background: var(--color-paper);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.acw-sign-in-action svg {
+  flex: none;
+}
+
+.acw-sign-in-action:hover:enabled {
+  background: var(--color-hover);
+}
+
+.acw-sign-in-theme:focus-visible,
+.acw-sign-in-action:focus-visible {
+  outline: 2px solid var(--color-ink);
+  outline-offset: 3px;
+}
+
+.acw-sign-in-action:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.acw-sign-in-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--color-bad-border);
+  border-radius: 10px;
+  background: var(--color-bad-banner);
+  color: var(--color-ink-body);
+  font-size: 13.5px;
+  text-wrap: pretty;
+}
+
+.acw-sign-in-error svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--color-bad-strong);
+}
+
+.acw-sign-in-error strong {
+  color: var(--color-ink);
+  font-weight: 500;
+}
+
+.acw-sign-in-footnote {
+  padding-top: 18px;
+  border-top: 1px solid var(--color-card-border);
+  color: var(--color-ink-4);
+  font-size: 12.5px;
+}
+
+@media (min-height: 420px) {
+  .acw-sign-in {
+    padding-block: 24px;
+  }
+}

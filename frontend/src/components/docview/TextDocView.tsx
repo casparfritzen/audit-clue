@@ -82,7 +82,7 @@ export function TextDocView({ view, lead, quotes, activeQuoteIndex }: TextDocVie
               <span className="relative flex justify-center">
                 <span
                   aria-hidden="true"
-                  className={`relative z-[1] grid h-[26px] w-[26px] place-items-center rounded-full text-[10.5px] font-semibold shadow-[0_0_0_2px_#FFFFFF] ${
+                  className={`relative z-[1] grid h-[26px] w-[26px] place-items-center rounded-full text-[10.5px] font-semibold shadow-[0_0_0_2px_var(--color-paper)] ${
                     isNamedActor ? "bg-rose-row text-rose-ink" : "bg-line-faint text-ink-2"
                   }`}
                 >
@@ -128,7 +128,7 @@ export function TextDocView({ view, lead, quotes, activeQuoteIndex }: TextDocVie
                         key={paragraphIndex}
                         data-quote-index={paraQuotes.length > 0 ? paraQuotes.join(" ") : undefined}
                         className={`m-0 text-[12.5px] leading-[1.6] wrap-anywhere text-pretty ${
-                          sig ? "text-ink-4" : "text-[#2E2E2B]"
+                          sig ? "text-ink-4" : "text-ink-body"
                         }`}
                       >
                         <HighlightedText text={paragraph} quotes={quotes} activeQuoteIndex={activeQuoteIndex} />
@@ -183,9 +183,9 @@ export function TextDocView({ view, lead, quotes, activeQuoteIndex }: TextDocVie
                     hasMatch ? "bg-rose-row" : ""
                   } ${
                     isActive
-                      ? "shadow-[inset_3px_0_0_#9F1239,inset_0_0_0_1px_#9F1239]"
+                      ? "shadow-[inset_3px_0_0_var(--color-rose-ink),inset_0_0_0_1px_var(--color-rose-ink)]"
                       : hasMatch
-                        ? "shadow-[inset_3px_0_0_#9F1239]"
+                        ? "shadow-[inset_3px_0_0_var(--color-rose-ink)]"
                         : ""
                   }`}
                   style={{ gridTemplateColumns: gridCols }}

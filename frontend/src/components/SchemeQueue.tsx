@@ -1,15 +1,18 @@
 /**
- * Resizable left sidebar (Audit Clue Workbench v7): brand header, dataset switcher popover,
- * live search bar with Entry-number indexing, collapsible status lanes (Ready to draft,
- * Needs review, Needs documents, Sent), look-alikes disclosure, and Sign-off / Claims footer.
+ * Workbench sidebar with case switching, live scheme search, evidence, and sign-off controls.
  */
 import {
   ChevronDown,
   ChevronRight,
   ChevronsUpDown,
+  FolderOpen,
   Inbox,
+  LogOut,
+  Moon,
+  Plus,
   ScrollText,
   Search,
+  Sun,
   X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -19,8 +22,11 @@ import {
   DATASETS,
   DRAFT_LIMITS,
   ENTRY_SEARCH_MIN_DIGITS,
+  PRACTICE_READ_ONLY,
 } from "../config";
 import type { Loadable } from "../state/loadable";
+import type { ImportedCase } from "../state/caseIntake";
+import type { Theme } from "../state/useTheme";
 import type { EntryIndexState } from "../state/useWorkbench";
 import type {
   Claim,
@@ -39,6 +45,11 @@ import { deriveQueueChip, leadSearchText } from "../utils/leadState";
 export interface SchemeQueueProps {
   dataset: DatasetKey;
   availableDatasets: DatasetKey[];
+  importedCases: ImportedCase[];
+  importedCase: ImportedCase | null;
+  evidenceCount: number | null;
+  evidenceOpen: boolean;
+  theme: Theme;
   health: Loadable<HealthResponse>;
   overview: Loadable<OverviewResponse>;
   leads: Loadable<LeadsResponse>;
@@ -60,6 +71,11 @@ export interface SchemeQueueProps {
   onNeedEntryIndex: () => void;
   onOpenTray: () => void;
   onOpenClaims: () => void;
+  onOpenEvidence: () => void;
+  onNewCase: () => void;
+  onSelectImportedCase: (id: string) => void;
+  onToggleTheme: () => void;
+  onSignOut: () => void;
 }
 
 type LaneKey = "ready" | "review" | "docs" | "sent";
@@ -130,7 +146,7 @@ function buildStatusLine(
       dotClass: "bg-bad-bar",
       text:
         overview.data?.usage != null
-          ? `${formatCount(overview.data.usage.metered_units)} PBC units used`
+          ? formatUsage(overview.data.usage.metered_units)
           : "Backend offline",
       title,
     };
@@ -140,7 +156,7 @@ function buildStatusLine(
     const degraded = health.data?.gemini.reachable === false;
     return {
       dotClass: degraded ? "bg-warn-bar" : "bg-ok-bar",
-      text: `${formatCount(overview.data.usage.metered_units)} PBC units used`,
+      text: formatUsage(overview.data.usage.metered_units),
       title,
     };
   }
@@ -160,10 +176,20 @@ function buildStatusLine(
   };
 }
 
+/** Formats the authoritative PBC meter, including a one-unit result. */
+function formatUsage(units: number): string {
+  return `${formatCount(units)} PBC ${units === 1 ? "unit" : "units"} used`;
+}
+
 /** Renders the floating left scheme-queue card and its right-edge column resize handle. */
 export function SchemeQueue({
   dataset,
   availableDatasets,
+  importedCases,
+  importedCase,
+  evidenceCount,
+  evidenceOpen,
+  theme,
   health,
   overview,
   leads,
@@ -185,6 +211,11 @@ export function SchemeQueue({
   onNeedEntryIndex,
   onOpenTray,
   onOpenClaims,
+  onOpenEvidence,
+  onNewCase,
+  onSelectImportedCase,
+  onToggleTheme,
+  onSignOut,
 }: SchemeQueueProps) {
   const [query, setQuery] = useState("");
   const [searchFocused, setSearchFocused] = useState(false);
@@ -197,8 +228,8 @@ export function SchemeQueue({
   const wantsEntrySearch = DIGIT_RUN.test(needle);
 
   useEffect(() => {
-    if (wantsEntrySearch) onNeedEntryIndex();
-  }, [wantsEntrySearch, onNeedEntryIndex]);
+    if (!importedCase && wantsEntrySearch) onNeedEntryIndex();
+  }, [importedCase, wantsEntrySearch, onNeedEntryIndex]);
 
   useEffect(() => {
     if (!dsMenuOpen) return;
@@ -255,7 +286,8 @@ export function SchemeQueue({
 
   const datasetOptions = availableDatasets.length > 0 ? availableDatasets : DATASETS;
   const dsLabel = DATASET_LABELS[dataset];
-  const dsLetter = dsLabel.charAt(0).toUpperCase();
+  const companyName = importedCase?.client ?? DATASET_COMPANIES[dataset];
+  const dsLetter = (importedCase?.client ?? dsLabel).charAt(0).toUpperCase();
   const showLookalikes = lookalikesOpen || (needle.length > 0 && visibleLookalikes.length > 0);
   const status = buildStatusLine(health, overview);
 
@@ -264,49 +296,74 @@ export function SchemeQueue({
   };
 
   return (
-    <div className="relative flex min-h-0 p-[8px_0_8px_8px]">
+    <div className="relative flex min-h-0 p-[10px_0_10px_10px]">
       <aside
         aria-label="Scheme queue"
-        className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[10px] border border-card-border bg-paper"
+        className="relative flex min-h-0 min-w-0 flex-1 flex-col rounded-xl border border-card-border bg-paper"
       >
         <div className="shrink-0 border-b border-line-soft p-[11px_11px_10px_11px]">
-          <div className="flex items-center gap-[7px]">
-            <span className="h-[17px] w-[17px] shrink-0 rounded-[4px] bg-ink" aria-hidden="true" />
-            <span className="whitespace-nowrap text-[13px] font-semibold text-ink">Audit Clue</span>
+          <div className="flex items-center gap-2">
+            <span className="size-5 shrink-0 rounded-[5px] bg-ink" aria-hidden="true" />
+            <span className="mr-auto whitespace-nowrap text-[15px] font-semibold text-ink">Audit Clue</span>
+            <button type="button" onClick={onToggleTheme} aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}
+              title="Switch theme (d)" className="grid size-7 shrink-0 cursor-pointer place-items-center rounded-md text-ink-3 hover:bg-hover hover:text-ink">
+              {theme === "dark" ? <Sun size={15} aria-hidden="true" /> : <Moon size={15} aria-hidden="true" />}
+            </button>
+            <button type="button" onClick={onSignOut} aria-label="Sign out" title="Sign out"
+              className="grid size-7 shrink-0 cursor-pointer place-items-center rounded-md text-ink-3 hover:bg-hover hover:text-ink">
+              <LogOut size={15} aria-hidden="true" />
+            </button>
           </div>
 
           <div ref={dsMenuRef} className="relative mt-2.5">
             <button
               type="button"
-              aria-haspopup="listbox"
               aria-expanded={dsMenuOpen}
+              aria-label={`Switch case · ${companyName}`}
               onClick={() => setDsMenuOpen((open) => !open)}
-              className="flex h-[34px] w-full cursor-pointer items-center gap-2 rounded-[7px] border border-line-strong bg-paper pr-2 pl-[5px] text-left transition-colors hover:bg-hover"
+              className="flex h-10 w-full cursor-pointer items-center gap-2 rounded-[8px] border border-line-strong bg-paper pr-2 pl-[6px] text-left transition-colors hover:bg-hover"
             >
-              <span className="grid h-[22px] w-[22px] shrink-0 place-items-center rounded-[5px] bg-line-faint text-[11px] font-semibold text-mute">
+              <span className="grid size-[26px] shrink-0 place-items-center rounded-[5px] bg-line-faint text-[12px] font-semibold text-mute">
                 {dsLetter}
               </span>
               <span className="flex min-w-0 flex-1 flex-col leading-[1.2]">
-                <span className="truncate text-[12px] font-medium text-ink">
-                  {DATASET_COMPANIES[dataset]}
+                <span className="truncate text-[13.5px] font-medium text-ink">
+                  {companyName}
                 </span>
-                <span className="whitespace-nowrap text-[10.5px] text-ink-4">{dsLabel} dataset</span>
+                <span className="whitespace-nowrap text-[12px] text-ink-4">{importedCase ? "Imported case" : `${dsLabel} dataset`}</span>
               </span>
               <ChevronsUpDown size={12} className="shrink-0 text-ink-muted" aria-hidden="true" />
             </button>
 
             {dsMenuOpen ? (
               <div
-                role="listbox"
-                aria-label="Select dataset"
-                className="absolute top-[38px] right-0 left-0 z-40 rounded-[8px] border border-line-strong bg-paper p-1 shadow-[0_8px_24px_rgba(20,20,19,0.10)]"
+                role="group"
+                aria-label="Select case or dataset"
+                className="absolute top-[44px] right-0 left-0 z-40 max-h-[min(46dvh,360px)] overflow-auto rounded-[8px] border border-line-strong bg-paper p-1 shadow-[0_10px_30px_rgb(0_0_0/0.24)]"
               >
+                {importedCases.map((item) => (
+                  <button key={item.id} type="button" aria-current={importedCase?.id === item.id ? "true" : undefined}
+                    onClick={() => {
+                      setDsMenuOpen(false);
+                      onSelectImportedCase(item.id);
+                    }}
+                    className={`flex w-full cursor-pointer items-center gap-2 rounded-md p-1.5 text-left hover:bg-selected ${importedCase?.id === item.id ? "bg-selected" : ""}`}>
+                    <span className="grid size-6 shrink-0 place-items-center rounded-[5px] bg-line-faint font-semibold text-mute" aria-hidden="true">
+                      {item.client.charAt(0).toUpperCase()}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[13px] font-medium text-ink">{item.client}</span>
+                      <span className="block truncate text-[11px] text-ink-4">Imported case · {item.currency}</span>
+                    </span>
+                  </button>
+                ))}
                 {datasetOptions.map((option) => {
-                  const isCurrent = option === dataset;
+                  const isCurrent = !importedCase && option === dataset;
                   const optionLabel = DATASET_LABELS[option];
                   const subParts: string[] = [];
-                  if (isCurrent && overview.data !== null) {
-                    subParts.push(`${formatCount(overview.data.unique_entries)} entries`);
+                  if (option === dataset && overview.data !== null) {
+                    const count = overview.data.unique_entries;
+                    subParts.push(`${formatCount(count)} ${count === 1 ? "entry" : "entries"}`);
                   } else {
                     subParts.push(DATASET_COMPANIES[option]);
                   }
@@ -317,8 +374,7 @@ export function SchemeQueue({
                     <button
                       key={option}
                       type="button"
-                      role="option"
-                      aria-selected={isCurrent}
+                      aria-current={isCurrent ? "true" : undefined}
                       onClick={() => {
                         setDsMenuOpen(false);
                         onSwitchDataset(option);
@@ -327,7 +383,7 @@ export function SchemeQueue({
                         isCurrent ? "bg-selected" : "bg-transparent"
                       }`}
                     >
-                      <span className="grid h-[22px] w-[22px] shrink-0 place-items-center rounded-[5px] bg-line-faint text-[11px] font-semibold text-mute">
+                      <span className="grid h-[22px] w-[22px] shrink-0 place-items-center rounded-[5px] bg-line-faint text-[11px] font-semibold text-mute" aria-hidden="true">
                         {optionLabel.charAt(0).toUpperCase()}
                       </span>
                       <span className="min-w-0 flex-1">
@@ -339,14 +395,22 @@ export function SchemeQueue({
                     </button>
                   );
                 })}
+                <div className="mt-1 border-t border-line pt-1">
+                  <button type="button" onClick={() => {
+                    setDsMenuOpen(false);
+                    onNewCase();
+                  }} className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-2 text-left text-[13px] font-medium text-ink hover:bg-hover">
+                    <Plus size={15} aria-hidden="true" /> New case
+                  </button>
+                </div>
               </div>
             ) : null}
           </div>
 
-          <label
-            className={`mt-1.5 flex h-[28px] items-center gap-1.5 overflow-hidden whitespace-nowrap rounded-[7px] border px-2 text-[12px] text-ink-muted transition-colors ${
+          {!importedCase ? <label
+            className={`mt-1.5 flex h-[34px] items-center gap-1.5 overflow-hidden whitespace-nowrap rounded-[9px] border px-2 text-[12px] text-ink-muted transition-colors ${
               searchFocused
-                ? "border-ink shadow-[0_0_0_2px_rgba(25,25,23,0.08)]"
+                ? "border-ink ring-2 ring-ink/10"
                 : "border-line-strong"
             }`}
           >
@@ -383,9 +447,9 @@ export function SchemeQueue({
                 /
               </span>
             )}
-          </label>
+          </label> : null}
 
-          {wantsEntrySearch && entryIndex.building ? (
+          {!importedCase && wantsEntrySearch && entryIndex.building ? (
             <p className="mt-1 text-[10.5px] text-warn tabular-nums" role="status">
               Indexing entries: {entryIndex.done} / {entryIndex.total}
             </p>
@@ -393,7 +457,9 @@ export function SchemeQueue({
         </div>
 
         <div className="flex min-h-0 flex-1 flex-col gap-[11px] overflow-x-hidden overflow-y-auto p-[10px_6px_6px_6px]">
-          {leads.status === "loading" && leads.data === null ? (
+          {importedCase ? (
+            <div className="px-2 py-1 text-[12.5px] text-ink-4">No schemes yet.</div>
+          ) : leads.status === "loading" && leads.data === null ? (
             <div aria-busy="true" aria-label="Loading schemes" className="flex flex-col gap-1.5 px-1.5">
               {Array.from({ length: 4 }, (_, index) => (
                 <div
@@ -528,14 +594,21 @@ export function SchemeQueue({
         </div>
 
         <div className="flex shrink-0 flex-col gap-2 border-t border-line-soft p-[10px_11px]">
-          <div className="grid grid-cols-2 gap-[6px]">
-            <button
+          <button type="button" onClick={onOpenEvidence} aria-expanded={evidenceOpen}
+            className="flex min-h-[34px] cursor-pointer items-center gap-2 rounded-[8px] border border-line-strong px-2.5 text-left text-[13px] font-medium text-ink hover:bg-hover aria-expanded:bg-selected">
+            <FolderOpen size={15} className="text-ink-3" aria-hidden="true" />
+            Evidence
+            <span className="ml-auto font-mono text-[11px] text-ink-4" title={evidenceCount === null ? "File count available after opening" : undefined}>{evidenceCount ?? "—"}</span>
+            <kbd aria-hidden="true" className="rounded border border-line-strong px-1 font-mono text-[10px] text-ink-4">v</kbd>
+          </button>
+          {!importedCase ? <div className={`grid gap-[6px] ${PRACTICE_READ_ONLY ? "grid-cols-1" : "grid-cols-2"}`}>
+            {!PRACTICE_READ_ONLY ? <button
               type="button"
               aria-pressed={activeDrawer === "tray"}
               onClick={onOpenTray}
               className={`flex min-w-0 cursor-pointer flex-col items-start gap-[2px] rounded-[7px] border px-2 py-[6px] text-left transition-colors hover:bg-hover ${
                 activeDrawer === "tray"
-                  ? "border-[#CFCFCA] bg-selected"
+                  ? "border-ink-faint bg-selected"
                   : "border-line-strong bg-paper"
               }`}
             >
@@ -550,7 +623,7 @@ export function SchemeQueue({
               >
                 {trayCount}/{DRAFT_LIMITS.maxDrafts}
               </span>
-            </button>
+            </button> : null}
 
             <button
               type="button"
@@ -558,7 +631,7 @@ export function SchemeQueue({
               onClick={onOpenClaims}
               className={`flex min-w-0 cursor-pointer flex-col items-start gap-[2px] rounded-[7px] border px-2 py-[6px] text-left transition-colors hover:bg-hover ${
                 activeDrawer === "claims"
-                  ? "border-[#CFCFCA] bg-selected"
+                  ? "border-ink-faint bg-selected"
                   : "border-line-strong bg-paper"
               }`}
             >
@@ -570,14 +643,14 @@ export function SchemeQueue({
                 {claimsCount !== null ? String(claimsCount) : "—"}
               </span>
             </button>
-          </div>
+          </div> : null}
 
           <div
-            title={status.title}
+            title={importedCase ? "Local files remain available while this workbench is open" : status.title}
             className="flex items-center gap-[5px] overflow-hidden whitespace-nowrap text-[10.5px] text-ink-muted"
           >
-            <span className={`h-[5px] w-[5px] shrink-0 rounded-full ${status.dotClass}`} />
-            <span className="min-w-0 truncate">{status.text}</span>
+            <span className={`h-[5px] w-[5px] shrink-0 rounded-full ${importedCase ? "bg-mute-bar" : status.dotClass}`} />
+            <span className="min-w-0 truncate">{importedCase ? "0 PBC units used · Local case" : status.text}</span>
           </div>
         </div>
       </aside>
@@ -589,7 +662,7 @@ export function SchemeQueue({
         onMouseDown={onStartResize}
         onDoubleClick={onResetSidebar}
         title="Drag to resize · double-click to reset"
-        className="absolute top-[8px] -right-[7px] bottom-[8px] z-10 flex w-[14px] cursor-col-resize items-center justify-center"
+        className="workbench-resize absolute top-[10px] -right-[7px] bottom-[10px] z-10 flex w-[14px] cursor-col-resize items-center justify-center"
       >
         <span
           className={`h-full w-[2px] rounded-[1px] transition-colors ${
@@ -598,7 +671,7 @@ export function SchemeQueue({
         />
         <span
           className={`absolute top-1/2 flex h-[26px] w-[8px] -translate-y-1/2 flex-col items-center justify-center gap-[2.5px] rounded-[4px] border bg-paper shadow-[0_1px_3px_rgba(20,20,19,0.10)] ${
-            resizing ? "border-ink" : "border-[#DCDCD8]"
+            resizing ? "border-ink" : "border-line-strong"
           }`}
         >
           <span className="h-[2px] w-[2px] rounded-full bg-ink-muted" />

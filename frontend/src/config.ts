@@ -6,14 +6,15 @@ import type { CheckCode, DatasetKey } from "./types/contract";
 
 const envApiBase = import.meta.env.VITE_API_BASE?.trim();
 
+/** The hosted v8 build reads only the existing Practice records and held evidence. */
+export const PRACTICE_READ_ONLY = import.meta.env.VITE_WARROOM_PRACTICE === "1";
+
 /** FastAPI origin. Defaults to same-origin (`""`) so `/api` routes work via Vite dev/preview or reverse proxy. */
 export const API_BASE: string =
-  envApiBase && envApiBase.length > 0 ? envApiBase.replace(/\/+$/, "") : "";
+  PRACTICE_READ_ONLY ? import.meta.env.BASE_URL.replace(/\/+$/, "") : envApiBase?.replace(/\/+$/, "") ?? "";
 
-/** True in `vite dev` with `VITE_MOCK=1`, or during staged War-Room preview builds. Always false in normal `vite build`. */
-export const MOCK_ENABLED: boolean =
-  (import.meta.env.DEV && import.meta.env.VITE_MOCK === "1") ||
-  import.meta.env.VITE_WARROOM_PREVIEW === "1";
+/** Enables the local Vite development fixtures. Production builds use the backend. */
+export const MOCK_ENABLED = import.meta.env.DEV && import.meta.env.VITE_MOCK === "1";
 
 export const DATASETS: readonly DatasetKey[] = ["practice", "final"];
 export const DEFAULT_DATASET: DatasetKey = "practice";
@@ -25,8 +26,9 @@ export const DATASET_COMPANIES: Record<DatasetKey, string> = {
 
 /** Request timeouts in milliseconds. Metered and write calls use the 90 s contract timeout. */
 export const TIMEOUTS_MS = {
-  health: 6_000,
-  read: 15_000,
+  session: 6_000,
+  health: PRACTICE_READ_ONLY ? 28_000 : 6_000,
+  read: PRACTICE_READ_ONLY ? 30_000 : 15_000,
   pbcRequest: 90_000,
   reading: 120_000,
   start2fa: 30_000,
@@ -51,11 +53,11 @@ export const OTP_LENGTH = 6;
 export const ZOOM_LEVELS: readonly number[] = [0.75, 0.9, 1, 1.25, 1.5, 2];
 export const DEFAULT_ZOOM = 1;
 
-/** Resizable sidebar bounds in pixels (calibrated for 100% browser zoom). */
+/** Resizable desktop sidebar bounds in pixels. */
 export const SIDEBAR_BOUNDS = {
-  min: 196,
-  max: 360,
-  defaultWidth: 228,
+  min: 220,
+  max: 420,
+  defaultWidth: 268,
 } as const;
 
 /** Exhibit letter markers assigned in order to held documents. */

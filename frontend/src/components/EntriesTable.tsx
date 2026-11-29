@@ -5,6 +5,7 @@
  */
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { PRACTICE_READ_ONLY } from "../config";
 import type { DatasetKey, LeadDetail } from "../types/contract";
 import { formatUsd } from "../utils/format";
 import { PULL_STATE, TONE_BADGE } from "../utils/semantics";
@@ -21,7 +22,7 @@ export interface EntriesTableProps {
   onPull: (entryNumber: string) => void;
 }
 
-const GRID_COLS = "grid-cols-[156px_88px_minmax(0,2fr)_104px_minmax(0,1.2fr)_96px_126px]";
+const GRID_COLS = "grid-cols-[176px_100px_minmax(190px,2fr)_116px_minmax(130px,1.3fr)_112px_148px]";
 
 /** Renders the scheme's Entry table with inline drill-down and single-entry pull actions. */
 export function EntriesTable({ dataset, lead, pendingPull, pbcLocked, initialOpenEntry, engineLabel, onPull }: EntriesTableProps) {
@@ -62,13 +63,13 @@ export function EntriesTable({ dataset, lead, pendingPull, pbcLocked, initialOpe
   };
 
   const busy = pendingPull !== null;
-  const entriesNote = pendingPull ? `Pulling ${pendingPull}…` : pbcLocked ? "PBC locked on Final" : "";
+  const entriesNote = PRACTICE_READ_ONLY ? "Held evidence only" : pendingPull ? `Pulling ${pendingPull}…` : pbcLocked ? "PBC locked on Final" : "";
   const summaryPrefix = `${lead.entries.length} ${lead.entries.length === 1 ? "entry" : "entries"} · ${heldCount} held`;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-paper">
-      <div className="flex h-[42px] shrink-0 items-center gap-3 px-4 text-[12px] text-ink-3">
-        <span className="min-w-0 truncate" title={signalText ? `${summaryPrefix} · ${signalText}` : summaryPrefix}>
+      <div className="flex min-h-[42px] shrink-0 flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 text-[12px] text-ink-3">
+        <span className="min-w-0 flex-1 wrap-anywhere">
           {summaryPrefix}
           {signalText ? ` · ${signalText}` : ""}
         </span>
@@ -87,7 +88,8 @@ export function EntriesTable({ dataset, lead, pendingPull, pbcLocked, initialOpe
           The server listed no Entry numbers for this scheme.
         </div>
       ) : (
-        <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
+        <div className="min-h-0 flex-1 overflow-auto">
+          <div className="min-w-[972px]">
           <div
             role="row"
             className={`sticky top-0 z-[2] grid ${GRID_COLS} h-[32px] items-center border-y border-line bg-paper text-[12px] text-ink-3`}
@@ -107,8 +109,8 @@ export function EntriesTable({ dataset, lead, pendingPull, pbcLocked, initialOpe
             const pulling = pendingPull === entry.entry_number;
             const held = entry.pull === "held";
             const isNone = entry.pull === "no_evidence";
-            const isPull = !held && !isNone && !pbcLocked;
-            const isLocked = !held && !isNone && pbcLocked;
+            const isPull = !PRACTICE_READ_ONLY && !held && !isNone && !pbcLocked;
+            const isLocked = !PRACTICE_READ_ONLY && !held && !isNone && pbcLocked;
             const pullMeta = PULL_STATE[entry.pull];
             const people = [entry.preparer, entry.approver].filter(Boolean).join(", ");
             const pullLabel = pulling
@@ -121,7 +123,7 @@ export function EntriesTable({ dataset, lead, pendingPull, pbcLocked, initialOpe
             return (
               <div key={entry.entry_number} className="border-b border-line">
                 <div
-                  className={`grid ${GRID_COLS} items-stretch ${entry.diagnostic ? "bg-[#FDFBF6]" : "bg-transparent"}`}
+                  className={`grid ${GRID_COLS} items-stretch ${entry.diagnostic ? "bg-diagnostic" : "bg-transparent"}`}
                 >
                   <span className="flex flex-col items-start gap-[2px] py-2.5 pr-2 pl-3">
                     <button
@@ -180,7 +182,7 @@ export function EntriesTable({ dataset, lead, pendingPull, pbcLocked, initialOpe
                         onClick={() => onPull(entry.entry_number)}
                         className={`h-[28px] w-full cursor-pointer rounded-[7px] border-0 text-[12px] font-medium whitespace-nowrap transition-colors disabled:cursor-not-allowed ${
                           entry.diagnostic
-                            ? "bg-ink text-white hover:bg-ink/90"
+                            ? "bg-ink text-on-ink hover:bg-ink/90"
                             : "bg-btn-secondary text-ink hover:bg-btn-secondary-hover"
                         } ${busy && !pulling ? "opacity-35" : ""}`}
                       >
@@ -188,7 +190,7 @@ export function EntriesTable({ dataset, lead, pendingPull, pbcLocked, initialOpe
                       </button>
                     ) : null}
 
-                    {held ? (
+                    {held && !PRACTICE_READ_ONLY ? (
                       <button
                         type="button"
                         disabled={busy}
@@ -215,6 +217,7 @@ export function EntriesTable({ dataset, lead, pendingPull, pbcLocked, initialOpe
               </div>
             );
           })}
+          </div>
         </div>
       )}
     </div>

@@ -62,7 +62,7 @@ export function OfflinePanel({ dataset, calls, onRetry }: OfflinePanelProps) {
             type="button"
             disabled={retrying}
             onClick={onRetry}
-            className="h-[32px] cursor-pointer rounded-[7px] border-none bg-ink px-3.5 text-[12.5px] font-medium text-white transition-opacity disabled:cursor-default disabled:opacity-50"
+            className="h-[32px] cursor-pointer rounded-[7px] border-none bg-ink px-3.5 text-[12.5px] font-medium text-on-ink transition-opacity disabled:cursor-default disabled:opacity-50"
           >
             {retrying ? "Retrying…" : "Retry connection"}
           </button>

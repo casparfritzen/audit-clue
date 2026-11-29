@@ -43,7 +43,7 @@ function summarizeBatch(batch: ReceiptBatch): string {
 
 function clampLeft(leftOffsetPx: number): number {
   if (typeof window === "undefined") return Math.max(8, leftOffsetPx);
-  return Math.max(8, Math.min(leftOffsetPx, Math.max(8, window.innerWidth - 384)));
+  return Math.max(8, Math.min(leftOffsetPx, Math.max(8, window.innerWidth - 448)));
 }
 
 /** Renders the floating left-anchored sign-off tray drawer. */
@@ -69,14 +69,14 @@ export function SignOffTray({
   const signoffDisabled = drafts.length === 0 || accuseLocked;
 
   return (
-    <div className="fixed inset-0 z-50 bg-[#191917]/10" onClick={onClose}>
+    <div className="fixed inset-0 z-50 bg-backdrop/25" onClick={onClose}>
       <aside
         role="dialog"
         aria-modal="true"
         aria-labelledby="signoff-tray-title"
         onClick={(event) => event.stopPropagation()}
         style={{ left: clampLeft(leftOffsetPx) }}
-        className="absolute top-2 bottom-2 flex w-[368px] max-w-[calc(100vw-16px)] flex-col overflow-hidden rounded-[10px] border border-line-strong bg-paper shadow-[16px_0_48px_rgba(20,20,19,0.12)]"
+        className="absolute top-2 bottom-2 flex w-[440px] max-w-[calc(100vw-16px)] flex-col overflow-hidden rounded-[10px] border border-line-strong bg-paper shadow-[16px_0_48px_rgb(0_0_0/0.3)]"
       >
         <header className="flex h-[46px] shrink-0 items-center gap-2 border-b border-line pr-2.5 pl-4">
           <h2 id="signoff-tray-title" className="text-[13.5px] font-medium whitespace-nowrap text-ink">
@@ -135,7 +135,7 @@ export function SignOffTray({
                     type="button"
                     onClick={() => onRemove(item.draftId)}
                     aria-label={`Remove ${item.draft.name}`}
-                    className="h-[26px] shrink-0 cursor-pointer rounded-[6px] border-0 bg-line-faint px-2 text-[11.5px] text-ink hover:bg-[#E7E7E4]"
+                    className="h-[26px] shrink-0 cursor-pointer rounded-[6px] border-0 bg-line-faint px-2 text-[11.5px] text-ink hover:bg-btn-secondary-hover"
                   >
                     Remove
                   </button>
@@ -160,7 +160,7 @@ export function SignOffTray({
             type="button"
             disabled={signoffDisabled}
             onClick={onReview}
-            className="ml-auto h-[32px] cursor-pointer rounded-[7px] border-0 bg-rose-ink px-3.5 text-[12.5px] font-medium whitespace-nowrap text-white transition-opacity hover:bg-rose-ink/90 disabled:cursor-not-allowed disabled:opacity-35"
+            className="ml-auto h-[32px] cursor-pointer rounded-[7px] border-0 bg-rose-ink px-3.5 text-[12.5px] font-medium whitespace-nowrap text-on-rose transition-opacity hover:bg-rose-ink/90 disabled:cursor-not-allowed disabled:opacity-35"
           >
             Review and send
           </button>

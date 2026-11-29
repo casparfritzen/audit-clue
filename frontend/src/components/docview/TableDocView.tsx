@@ -282,7 +282,7 @@ export function TableDocView({
           </div>
 
           {view.truncated ? (
-            <p className="m-0 mb-3 bg-warn-bg px-2.5 py-1.5 text-[11.5px] text-[#6E4708] text-pretty">
+            <p className="m-0 mb-3 bg-warn-bg px-2.5 py-1.5 text-[11.5px] text-warn text-pretty">
               Showing the first {view.rows.length} rows only. Quotes beyond that point are not visible here.
             </p>
           ) : null}
@@ -310,7 +310,7 @@ export function TableDocView({
                     key={`change-${event.rowIndex}`}
                     data-quote-index={hasQuotes ? event.quoteIndices.join(" ") : undefined}
                     className={`-ml-[4px] grid grid-cols-[40px_18px_minmax(0,1fr)] ${
-                      isActiveQuote ? "bg-rose-row shadow-[inset_0_0_0_1px_#9F1239]" : ""
+                      isActiveQuote ? "bg-rose-row shadow-[inset_0_0_0_1px_var(--color-rose-ink)]" : ""
                     }`}
                   >
                     <span
@@ -373,7 +373,7 @@ export function TableDocView({
                           ) : (
                             <>
                               <span className="text-ink-3">{event.diff.prefix}</span>
-                              <span className="bg-bad-bg text-bad-strong line-through decoration-[#E59A98]">
+                              <span className="bg-bad-bg text-bad-strong line-through decoration-bad">
                                 {event.diff.removed}
                               </span>
                               <span className="text-ink-3">{event.diff.suffix}</span>
@@ -383,7 +383,7 @@ export function TableDocView({
                         <span className="text-[11px] text-ink-muted">After</span>
                         <span className="font-mono wrap-anywhere text-ink">
                           <span>{event.diff.prefix}</span>
-                          <span className="bg-[#E2F1E7] text-[#16653A]">{event.diff.added}</span>
+                          <span className="bg-ok-bg text-ok">{event.diff.added}</span>
                           <span>{event.diff.suffix}</span>
                         </span>
                       </span>
@@ -495,7 +495,7 @@ export function TableDocView({
       ) : null}
 
       {!showTimeline && view.truncated ? (
-        <p className="m-0 mb-3 bg-warn-bg px-2.5 py-1.5 text-[11.5px] text-[#6E4708] text-pretty">
+        <p className="m-0 mb-3 bg-warn-bg px-2.5 py-1.5 text-[11.5px] text-warn text-pretty">
           Showing the first {view.rows.length} rows only. Quotes beyond that point are not visible here.
         </p>
       ) : null}
@@ -520,9 +520,9 @@ export function TableDocView({
                   hasMatch ? "bg-rose-row" : ""
                 } ${
                   isActive
-                    ? "shadow-[inset_3px_0_0_#9F1239,inset_0_0_0_1px_#9F1239]"
+                    ? "shadow-[inset_3px_0_0_var(--color-rose-ink),inset_0_0_0_1px_var(--color-rose-ink)]"
                     : hasMatch
-                      ? "shadow-[inset_3px_0_0_#9F1239]"
+                      ? "shadow-[inset_3px_0_0_var(--color-rose-ink)]"
                       : ""
                 }`}
               >
@@ -578,9 +578,9 @@ export function TableDocView({
                   hasMatch ? "bg-rose-row" : ""
                 } ${
                   isActive
-                    ? "shadow-[inset_3px_0_0_#9F1239,inset_0_0_0_1px_#9F1239]"
+                    ? "shadow-[inset_3px_0_0_var(--color-rose-ink),inset_0_0_0_1px_var(--color-rose-ink)]"
                     : hasMatch
-                      ? "shadow-[inset_3px_0_0_#9F1239]"
+                      ? "shadow-[inset_3px_0_0_var(--color-rose-ink)]"
                       : ""
                 }`}
                 style={{ gridTemplateColumns: colTemplate }}

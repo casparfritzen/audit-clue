@@ -128,7 +128,7 @@ pnpm run dev
 
 Set `AUDIT_CLUE_ENABLE_API_DOCS=true` before starting the backend to enable `http://127.0.0.1:8000/api/docs`. To explore the workbench without a backend, run `VITE_MOCK=1 pnpm run dev` from `frontend/`.
 
-### ClickHouse Cloud Ingest, Pipeline Store & Scheme Mining (Optional Cloud Backend)
+### ClickHouse Cloud Ingest, Pipeline Store & Scheme Mining
 
 When `CLICKHOUSE_HOST`, `CLICKHOUSE_USER`, and `CLICKHOUSE_PASSWORD` are configured in `.env`:
 
@@ -136,22 +136,24 @@ When `CLICKHOUSE_HOST`, `CLICKHOUSE_USER`, and `CLICKHOUSE_PASSWORD` are configu
 PYTHONPATH=. .venv/bin/python evals/clickhouse_ingest.py --dataset practice
 PYTHONPATH=. .venv/bin/python -m forensics.store.schema
 PYTHONPATH=. .venv/bin/python evals/scheme_miner.py --dataset practice
-PYTHONPATH=. .venv/bin/python evals/stage_a_bench.py --dataset gym-inject-101
+PYTHONPATH=. .venv/bin/python evals/stage_a_bench.py --datasets practice
 PYTHONPATH=. .venv/bin/python -m forensics.store.queries hillclimb
 ```
 
-The free detector scan uses embedded DuckDB. The cloud miner and experiment store require ClickHouse. Interactive entry drill-down falls back to the local ledger when ClickHouse is unavailable.
+ClickHouse Cloud is the data layer for ledger reconciliation, Stage A scheme mining, entry drill-down and experiment tracking. The standalone synthetic scanner and local ledger drill-down can run without cloud credentials.
 
 ### Test Suite & Security Pre-Flight
 
-The full regression commands below assume the official Practice files. Some backend tests assert exact organizer row counts, identifiers and amounts. With generated data, use the scanner and the strict preflight as local smoke tests.
+With a generated Practice dataset, run the scanner and the fixture-independent API smoke tests:
 
 ```bash
-# Core detectors, reconcilers, ClickHouse store (unit), PBC client/gate/2FA, and FastAPI backend tests
-PYTHONPATH=. .venv/bin/python -m pytest forensics/test_detectors.py forensics/tests forensics/store/tests pbc_ai/tests backend/test_api.py -q
+PYTHONPATH=. .venv/bin/python -m pytest backend/test_api.py -q -k 'health_shape or deleted_endpoints or invalid_dataset or body_limit'
+```
 
-# Synthetic gym & all three generator test suites
-PYTHONPATH=. .venv/bin/python -m pytest forensics/gym/tests forensics/gym/generators/inject/tests forensics/gym/generators/adversary/tests forensics/gym/generators/patterns/tests -q
+The full regression suite requires official Practice data because it asserts organizer row counts, identifiers and amounts.
+
+```bash
+PYTHONPATH=. .venv/bin/python -m pytest forensics pbc_ai/tests backend/test_api.py -q
 
 # Secret-leak, frontend source, and production bundle checks (build frontend/dist first)
 .venv/bin/python evals/security_preflight.py --strict-v2 --check-dist
@@ -167,7 +169,7 @@ Copy `.env.example` to `.env` and set values locally. Never commit `.env` files.
 |---|---|---|---|
 | `CORTEA_API_TOKEN` | Bearer token for `https://audit-clue.exe.xyz` | Live PBC pulls & accusations | empty |
 | `GEMINI_API_KEY` | Google AI / Tier 3 API key for `google-genai` | Live Gemini document reading | empty |
-| `CLICKHOUSE_HOST` | ClickHouse Cloud (or Docker) hostname | Remote/Cloud ClickHouse SQL | empty (uses DuckDB) |
+| `CLICKHOUSE_HOST` | ClickHouse Cloud (or Docker) hostname | ClickHouse SQL | empty |
 | `CLICKHOUSE_PORT` | ClickHouse HTTP(S) interface port | ClickHouse connection | `8443` |
 | `CLICKHOUSE_USER` | ClickHouse username | ClickHouse connection | `default` |
 | `CLICKHOUSE_PASSWORD` | ClickHouse password | ClickHouse connection | empty |
@@ -195,14 +197,17 @@ Copy `.env.example` to `.env` and set values locally. Never commit `.env` files.
 |---|---|---|
 | Workbench, `backend/reading.py` and `evals/reading_eval.py` | `gemini-4-neon`, then `gemini-4-hydrogen` | Validates structured quotes and runs nine checks. If live reading fails, the API reports that failure. |
 | Practice and Final CLI investigators | `gemini-4-neon`, `gemini-4-hydrogen`, then `gemini-3.8-flash` | Retries transient failures with backoff and supports a deterministic fallback. |
+| Auditor agent jury | Gemini Neon and Gemini Carbon | Independent verdicts must agree on person, act, and act and benefit document IDs. |
 
 ## Partner technologies
+
+All five are live in the submission stack.
 
 | Partner | Where it runs | What it contributes |
 |---|---|---|
 | Cortea | `pbc_ai/cortea_client.py` | Rate-limited, idempotent single-entry document requests, cached evidence and accusation receipts. |
 | Google DeepMind | `google-genai` in the readers above | Structured evidence extraction. Workbench JSONL audit records include requested and actual model, prompt version, latency and quote count. |
-| ClickHouse Cloud | `forensics/store/`, `evals/scheme_miner.py`, `backend/ledger.py` | Stores experiments, mines scheme candidates and serves entry drill-down. |
+| ClickHouse Cloud | `forensics/store/`, `evals/scheme_miner.py`, `backend/ledger.py` | Hosts the ledger and record tables, reconciles transactions, mines candidates and serves entry drill-down. |
 | Vonage Verify v2 | `backend/accuse.py`, `pbc_ai/vonage_guard.py` | Challenges the enrolled phone after the operator enters the passphrase. In sandbox mode the code is printed only on server stderr. |
 | Aikido Security | Repository security scanning and `evals/security_preflight.py` | The local preflight checks credential signatures, unsafe rendering and retired UI behavior ahead of the external scan. |
 
@@ -216,11 +221,22 @@ The SwiftUI client uses the same FastAPI contract as the v7 React workbench. On 
 
 ## From a lead to a signed claim
 
-The modular FastAPI backend separates leads, ledger lookup, held documents, PBC retrieval, document views, readings and sign-off. The React 19 client uses TypeScript, Vite and Tailwind CSS. Its `SchemeQueue`, `CaseStage` and `DocumentViewer` keep the selected lead tied to the cited exhibit. `ReadingPanel` shows the evidence checks and `SignOffModal` handles confirmation. [Wire contract](CONTRACT.md)
+The FastAPI backend routes through `backend/main.py` to `leads.py`, `ledger.py`, `held.py`, `pbc.py`, `docview.py`, `reading.py` and `accuse.py`. The React 19 client uses TypeScript, Vite and Tailwind CSS. Its `SchemeQueue`, `CaseStage` and `DocumentViewer` keep the selected lead tied to the cited exhibit. `ReadingPanel` shows the evidence checks and `SignOffModal` handles confirmation. [Wire contract](CONTRACT.md)
 
 `pbc_ai/docparse/` implements typed parsers for 33 Cortea document types. The backend exposes escaped text, tables and server-rendered PDF pages via `pypdfium2`. The CLI driver `pbc_ai/final_run.py` coordinates scanning, budgeted requests, shortlists and approved submissions. `pbc_ai/final_recovery.py` supports recovery after an interrupted operation. [Document formats](docs/DOC_TYPES.md)
 
 The optional Appeal Court reviews clearances and allowed claims and defaults off. The per-person authority screen checks staff permissions against transactions. [Appeal rules](docs/APPEAL.md) and [authority screen](docs/PERSON_SCREEN.md)
+
+## Auditor agent method
+
+```text
+AI auditor agent
+  -> Free records + ClickHouse Cloud SQL -> ranked people
+  -> Cortea evidence waves -> re-rank -> evidence checks
+  -> Independent Neon + Carbon verdicts -> challenge -> operator sign-off
+```
+
+The agent reads all free records, reconciles the ledger, checks innocent explanations and full delegation coverage, then orders one entry per metered call. It re-ranks after each wave and stops when it has enough proof, the next pull cannot resolve a live question, or the budget is exhausted. The Workbench highlights verbatim quotes alongside nine deterministic checks and the claim must clear the citation gate. Both judges must say `PROVEN` for the same person and act with matching act and benefit document IDs. Doubt from the challenger puts the claim on hold. The human protocol requires the operator passphrase, Vonage SMS code, and an exact `SUBMIT <employee_id>` for each claim on the guarded CLI path. [Method and blind results](Design.md#auditor-agent-method)
 
 ## Measured results and limitations
 
@@ -229,7 +245,6 @@ The optional Appeal Court reviews clearances and allowed claims and defaults off
 | Practice Run 1 | 1/6 culprits, 3 wrong | First live run, before the accusation gate. The completed Practice investigation eventually found 6/6 with 8 wrong accusations cumulatively. |
 | Cold Practice verifier | 6/6 culprits, 0/8 known look-alikes flagged | Cold replay reads held Practice documents and requests fresh model verdicts against known labels. Historical live filings remain in the cumulative total. |
 | Full synthetic gym safety gate | 35/78 proven, 0 wrong, 385 units | Nine tuning cases. The gate left 43 planted culprits unproven. |
-| Blind million-row rehearsals | Case 2 found 19/20, 0 wrong, 45 units. Case 4 found 20/20, 0 wrong, 43 units. | Session-reported grader results for the investigator-led method on synthetic companies. |
-| Regression suite | 279 passing tests | Recorded at revision `d67e021` with the team’s test data available. |
+| Three unseen synthetic companies | Auditor agent method 59/60, zero wrong. Automatic pipeline 0/60 on the same companies. | The fourth blind company scored 0/20 with the pipeline. [Per-case counts and unit costs](Design.md#blind-rehearsal-results). |
 
 The public export omits organizer records and held evidence. Generated data exercises the scanner locally. Live Practice grading, SMS delivery and cloud services require their respective credentials.

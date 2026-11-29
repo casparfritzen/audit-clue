@@ -5,8 +5,8 @@ interface ImportMetaEnv {
   readonly VITE_API_BASE?: string;
   /** Set to "1" in `vite dev` only to serve the dev mock adapter instead of FastAPI. */
   readonly VITE_MOCK?: string;
-  /** Set to "1" ONLY by `scripts/deploy-warroom.sh` when staging the password-gated War-Room preview. */
-  readonly VITE_WARROOM_PREVIEW?: string;
+  /** Set to "1" for the Google-gated, Practice-only Workbench build. */
+  readonly VITE_WARROOM_PRACTICE?: string;
 }
 
 interface ImportMeta {

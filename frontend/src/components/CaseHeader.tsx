@@ -41,8 +41,8 @@ export function CaseHeader({ lead, readingUi, blockingCount }: CaseHeaderProps) 
 
   return (
     <>
-      <div className="flex min-h-[44px] shrink-0 items-center gap-3 border-b border-line px-4 py-1.5">
-        <div className="flex min-w-0 flex-1 items-baseline gap-2 overflow-hidden">
+      <div className="flex min-h-[60px] shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-line px-4 py-1.5">
+        <div className="flex min-w-0 flex-1 items-baseline gap-2 overflow-hidden max-[760px]:basis-full">
           <span className="truncate text-[12px] text-ink-muted" title={ledgerNames}>
             {ledgerNames}
           </span>
@@ -50,10 +50,10 @@ export function CaseHeader({ lead, readingUi, blockingCount }: CaseHeaderProps) 
 
           {actor !== null ? (
             <>
-              <span className="shrink-0 whitespace-nowrap text-[14.5px] font-semibold tracking-[-0.015em] text-ink">
+              <span className="min-w-0 truncate text-[18px] font-semibold tracking-[-0.015em] text-ink">
                 {actor.name}
               </span>
-              <span className="shrink-0 font-mono text-[11.5px] text-ink-3 tabular-nums">
+              <span className="shrink-0 font-mono text-[13.5px] text-ink-3 tabular-nums">
                 #{actor.employee_id}
               </span>
               {actor.title ? (
@@ -84,7 +84,7 @@ export function CaseHeader({ lead, readingUi, blockingCount }: CaseHeaderProps) 
           aria-expanded={signalsOpen}
           disabled={signalCount === 0}
           onClick={() => setSignalsOpen((open) => !open)}
-          className="flex shrink-0 cursor-pointer items-center gap-1 border-none bg-transparent p-0 text-[12px] whitespace-nowrap text-ink underline decoration-[#CFCFCA] underline-offset-[3px] disabled:cursor-default disabled:text-ink-4 disabled:no-underline"
+          className="flex shrink-0 cursor-pointer items-center gap-1 border-none bg-transparent p-0 text-[12px] whitespace-nowrap text-ink underline decoration-ink-faint underline-offset-[3px] disabled:cursor-default disabled:text-ink-4 disabled:no-underline"
         >
           <span>
             {signalCount} {signalCount === 1 ? "signal" : "signals"}

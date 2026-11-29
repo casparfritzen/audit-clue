@@ -21,7 +21,7 @@ export interface StandingClaimsDrawerProps {
 
 function clampLeft(leftOffsetPx: number): number {
   if (typeof window === "undefined") return Math.max(8, leftOffsetPx);
-  return Math.max(8, Math.min(leftOffsetPx, Math.max(8, window.innerWidth - 384)));
+  return Math.max(8, Math.min(leftOffsetPx, Math.max(8, window.innerWidth - 448)));
 }
 
 /** Renders the floating left-anchored standing claims drawer. */
@@ -44,14 +44,14 @@ export function StandingClaimsDrawer({
   const busy = claims.status === "loading";
 
   return (
-    <div className="fixed inset-0 z-50 bg-[#191917]/10" onClick={onClose}>
+    <div className="fixed inset-0 z-50 bg-backdrop/25" onClick={onClose}>
       <aside
         role="dialog"
         aria-modal="true"
         aria-labelledby="standing-claims-title"
         onClick={(event) => event.stopPropagation()}
         style={{ left: clampLeft(leftOffsetPx) }}
-        className="absolute top-2 bottom-2 flex w-[368px] max-w-[calc(100vw-16px)] flex-col overflow-hidden rounded-[10px] border border-line-strong bg-paper shadow-[16px_0_48px_rgba(20,20,19,0.12)]"
+        className="absolute top-2 bottom-2 flex w-[440px] max-w-[calc(100vw-16px)] flex-col overflow-hidden rounded-[10px] border border-line-strong bg-paper shadow-[16px_0_48px_rgb(0_0_0/0.3)]"
       >
         <header className="flex h-[46px] shrink-0 items-center gap-2 border-b border-line pr-2.5 pl-4">
           <h2 id="standing-claims-title" className="text-[13.5px] font-medium whitespace-nowrap text-ink">

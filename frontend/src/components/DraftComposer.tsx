@@ -140,7 +140,7 @@ export function DraftComposer({
 
   return (
     <div
-      className="fixed inset-0 z-[60] grid place-items-center bg-[#191917]/24 p-5"
+      className="fixed inset-0 z-[60] grid place-items-center bg-backdrop/35 p-5"
       onClick={onClose}
     >
       <div
@@ -148,7 +148,7 @@ export function DraftComposer({
         aria-modal="true"
         aria-labelledby="draft-composer-title"
         onClick={(event) => event.stopPropagation()}
-        className="flex max-h-[calc(100vh-40px)] w-[540px] max-w-full flex-col overflow-hidden rounded-[12px] bg-paper shadow-[0_24px_64px_rgba(20,20,19,0.20)]"
+        className="flex max-h-[calc(100vh-40px)] w-[640px] max-w-full flex-col overflow-hidden rounded-[12px] bg-paper shadow-[0_24px_64px_rgb(0_0_0/0.4)]"
       >
         <header className="shrink-0 px-5 pt-[18px]">
           <div className="text-[11.5px] text-ink-muted">Draft accusation · {DATASET_LABELS[dataset]}</div>
@@ -180,7 +180,7 @@ export function DraftComposer({
                   type="checkbox"
                   checked={acknowledged}
                   onChange={(event) => setAcknowledged(event.target.checked)}
-                  className="h-3.5 w-3.5 shrink-0 accent-[#9F1239]"
+                  className="h-3.5 w-3.5 shrink-0 accent-rose-ink"
                 />
                 Override this failed check for this draft
               </label>
@@ -245,7 +245,7 @@ export function DraftComposer({
                               type="checkbox"
                               checked={entries.has(item.entry_number)}
                               onChange={() => setEntries((prev) => toggleIn(prev, item.entry_number))}
-                              className="h-3.5 w-3.5 shrink-0 accent-[#191917]"
+                              className="h-3.5 w-3.5 shrink-0 accent-ink"
                             />
                             <span className="font-mono text-[11.5px] tabular-nums">{item.entry_number}</span>
                             <span className="font-mono text-[11px] text-ink-3 tabular-nums">
@@ -271,7 +271,7 @@ export function DraftComposer({
                             type="checkbox"
                             checked={documents.has(doc.document_id)}
                             onChange={() => setDocuments((prev) => toggleIn(prev, doc.document_id))}
-                            className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-[#191917]"
+                            className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-ink"
                           />
                           <span className="min-w-0">
                             <span className="block font-mono text-[11.5px] text-ink wrap-anywhere">{doc.filename}</span>
@@ -356,7 +356,7 @@ export function DraftComposer({
             type="button"
             disabled={!canSubmit}
             onClick={submit}
-            className="h-[32px] cursor-pointer rounded-[7px] border-0 bg-ink px-3.5 text-[12.5px] font-medium text-white transition-opacity hover:bg-ink/90 disabled:cursor-not-allowed disabled:opacity-30"
+            className="h-[32px] cursor-pointer rounded-[7px] border-0 bg-ink px-3.5 text-[12.5px] font-medium text-on-ink transition-opacity hover:bg-ink/90 disabled:cursor-not-allowed disabled:opacity-30"
           >
             {inTray ? "Update draft" : "Add to tray"}
           </button>

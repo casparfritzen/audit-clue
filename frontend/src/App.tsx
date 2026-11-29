@@ -1,22 +1,25 @@
 /**
- * Audit Clue Workbench — v7 floating-sheet light layout, one screen, no routing.
- * Left column: resizable floating SchemeQueue card with dataset switcher, search, 4 lanes,
- * Sign-off & Claims counters, and live status footer.
- * Right column: 58 px canvas command bar (scheme title, Checks/Entries toggle, Re-read,
- * Draft accusation) above the rounded white investigation sheet card.
- * Server state lives in `useWorkbench`; local drafts and receipts live in `useTray`.
+ * Session and view routing for the Audit Clue Workbench. Imported cases stay in the
+ * browser session, while Practice and Final use the existing server-backed actions.
  */
-import { ListChecks, Lock, Table } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { FolderOpen, ListChecks, Lock, Table } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { SignIn } from "./components/auth/SignIn";
 import { CaseStage } from "./components/CaseStage";
 import { DraftComposer } from "./components/DraftComposer";
+import { EvidenceLibrary, type EvidenceScope } from "./components/evidence/EvidenceLibrary";
+import { NewCase } from "./components/intake/NewCase";
+import { KeyboardShortcuts } from "./components/KeyboardShortcuts";
 import { OfflinePanel } from "./components/OfflinePanel";
 import { SchemeQueue } from "./components/SchemeQueue";
 import { SignOffModal } from "./components/SignOffModal";
 import { SignOffTray } from "./components/SignOffTray";
 import { StandingClaimsDrawer } from "./components/StandingClaimsDrawer";
 import { ToastNotice, type ToastNoticeData } from "./components/ToastNotice";
-import { CHECK_ORDER, DATASETS, DRAFT_LIMITS, MOCK_ENABLED, SIDEBAR_BOUNDS } from "./config";
+import { CHECK_ORDER, DATASET_COMPANIES, DATASETS, DRAFT_LIMITS, MOCK_ENABLED, PRACTICE_READ_ONLY, SIDEBAR_BOUNDS } from "./config";
+import type { ImportedCase } from "./state/caseIntake";
+import { useSession } from "./state/useSession";
+import { useTheme, type Theme } from "./state/useTheme";
 import { useTray, type TrayDraft } from "./state/useTray";
 import { useWorkbench } from "./state/useWorkbench";
 import type { CheckCode, DatasetKey } from "./types/contract";
@@ -41,10 +44,33 @@ const SKELETON_ROWS: ReadonlyArray<{ w: string; ml: number; w2: string }> = [
   { w: "54%", ml: 0, w2: "40%" },
 ];
 
-/** Root component: wires server state, local tray, floating drawers, modals, and keyboard navigation. */
+/** Gates the server-backed workbench and applies the shared theme at every step. */
 export function App() {
+  const { theme, toggleTheme } = useTheme();
+  const session = useSession();
+
+  return session.state.status === "signed-in" ? (
+    <Workbench theme={theme} onToggleTheme={toggleTheme} onSignOut={session.signOut} />
+  ) : (
+    <SignIn state={session.state} onSignIn={session.signIn} onRetry={session.retry} theme={theme} onToggleTheme={toggleTheme} />
+  );
+}
+
+/** Wires dataset actions, case intake, the evidence library, and audit review controls. */
+function Workbench({ theme, onToggleTheme, onSignOut }: {
+  theme: Theme;
+  onToggleTheme: () => void;
+  onSignOut: () => void;
+}) {
   const wb = useWorkbench();
   const tray = useTray();
+
+  const [importedCases, setImportedCases] = useState<ImportedCase[]>([]);
+  const [importedCaseId, setImportedCaseId] = useState<string | null>(null);
+  const [intakeOpen, setIntakeOpen] = useState(false);
+  const [evidenceOpen, setEvidenceOpen] = useState(false);
+  const [evidenceCounts, setEvidenceCounts] = useState<Record<string, number | null>>({});
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
 
   const [sidebarWidth, setSidebarWidth] = useState<number>(SIDEBAR_BOUNDS.defaultWidth);
   const [resizing, setResizing] = useState(false);
@@ -66,12 +92,13 @@ export function App() {
   const noticeTimerRef = useRef<number | null>(null);
 
   const { dataset } = wb;
+  const importedCase = importedCases.find((item) => item.id === importedCaseId) ?? null;
   const drafts = tray.drafts[dataset];
   const trayLeadIds = useMemo(() => new Set(drafts.map((item) => item.leadId)), [drafts]);
 
   const liveHealth = wb.health.status === "error" ? null : wb.health.data;
   const availableDatasets = useMemo(
-    () => (liveHealth && liveHealth.datasets.length > 0 ? liveHealth.datasets : [...DATASETS]),
+    (): DatasetKey[] => PRACTICE_READ_ONLY ? ["practice"] : liveHealth?.datasets.length ? liveHealth.datasets : [...DATASETS],
     [liveHealth]
   );
   const pbcLocked = dataset === "final" && liveHealth?.locks.final_pbc === true;
@@ -97,6 +124,31 @@ export function App() {
   const offline = hardFailure || offlineLatch;
 
   const lead = wb.detail.data !== null && wb.detail.data.lead_id === wb.selectedLeadId ? wb.detail.data : null;
+  const heldLeadIds = useMemo(() => {
+    if (!wb.leads.data) return [];
+    return [...wb.leads.data.leads, ...wb.leads.data.lookalikes]
+      .filter((item) => item.held_entry_count > 0)
+      .map((item) => item.lead_id);
+  }, [wb.leads.data]);
+  const evidenceScope: EvidenceScope = importedCase
+    ? { kind: "imported", caseData: importedCase }
+    : { kind: "dataset", dataset, caseName: DATASET_COMPANIES[dataset], heldLeadIds, currentLead: lead, leadsKnown: wb.leads.data !== null };
+  const evidenceCount = importedCase
+    ? evidenceCounts[importedCase.id] ?? importedCase.fileList.length
+    : evidenceCounts[dataset] ?? (heldLeadIds.length === 0 && wb.leads.status === "ready" ? 0 : null);
+
+  /** Remembers the library's count without using an unenumerated dataset as a total. */
+  const updateEvidenceCount = useCallback((scopeKey: string, count: number | null) => {
+    setEvidenceCounts((previous) => previous[scopeKey] === count ? previous : { ...previous, [scopeKey]: count });
+  }, []);
+
+  /** Opens evidence and prevents background review drawers from intercepting input. */
+  const openEvidence = useCallback(() => {
+    setDrawer(null);
+    setEvidenceOpen(true);
+  }, []);
+  const closeEvidence = useCallback(() => setEvidenceOpen(false), []);
+
   const leadKey = lead ? `${dataset}:${lead.lead_id}` : "";
   const activeTab: "checks" | "entries" = lead
     ? tabsByKey[leadKey] ?? (lead.documents.length > 0 ? "checks" : "entries")
@@ -142,6 +194,8 @@ export function App() {
 
   const switchDataset = useCallback(
     (next: DatasetKey) => {
+      setImportedCaseId(null);
+      setEvidenceOpen(false);
       setActiveQuote(null);
       setInitialOpenEntry(null);
       setFocus(false);
@@ -151,6 +205,21 @@ export function App() {
     },
     [wb]
   );
+
+  /** Selects a local case without issuing a Practice or Final dataset action. */
+  function selectImportedCase(id: string) {
+    setImportedCaseId(id);
+    setEvidenceOpen(false);
+    setDrawer(null);
+    setDraftModalOpen(false);
+  }
+
+  /** Registers the reviewed import and makes it the selected case. */
+  function completeIntake(caseData: ImportedCase) {
+    setImportedCases((previous) => [caseData, ...previous]);
+    selectImportedCase(caseData.id);
+    setIntakeOpen(false);
+  }
 
   const setLeadTab = useCallback(
     (tab: "checks" | "entries") => {
@@ -240,22 +309,37 @@ export function App() {
     void wb.refreshClaims();
   }, [wb]);
 
-  // Global keyboard navigation (v7 spec: /, Escape, j/k, 1-9, [/], c/e, f).
+  // Capture workbench shortcuts without intercepting file inputs or active dialogs.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement | null;
-      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) {
-        return;
-      }
-      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.isComposing) return;
+      if (signOff || intakeOpen || shortcutsOpen) return;
 
       if (event.key === "Escape") {
-        if (!signOff) {
+        if (!evidenceOpen) {
           setDraftModalOpen(false);
           setDrawer(null);
         }
         return;
       }
+      const target = event.target;
+      if (target instanceof HTMLElement && target.closest("input, textarea, select, [contenteditable='true']")) return;
+      if (draftModalOpen || drawer) return;
+
+      if (event.key === "d" && !event.repeat) {
+        onToggleTheme();
+        return;
+      }
+      if (event.key === "?" && !event.repeat) {
+        setShortcutsOpen(true);
+        return;
+      }
+      if (event.key === "v" && !event.repeat) {
+        setEvidenceOpen((previous) => !previous);
+        return;
+      }
+      if (evidenceOpen || importedCase) return;
+
       if (event.key === "/") {
         if (searchInputRef.current) {
           event.preventDefault();
@@ -263,8 +347,6 @@ export function App() {
         }
         return;
       }
-      if (signOff || draftModalOpen) return;
-
       if (event.key === "j" || event.key === "k") {
         const all = wb.leads.data ? [...wb.leads.data.leads, ...wb.leads.data.lookalikes] : [];
         if (all.length === 0) return;
@@ -312,7 +394,8 @@ export function App() {
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [activeDocId, draftModalOpen, lead, selectDoc, selectLead, setLeadTab, signOff, wb.leads.data, wb.selectedLeadId]);
+  }, [activeDocId, draftModalOpen, drawer, evidenceOpen, importedCase, intakeOpen, lead, onToggleTheme,
+    selectDoc, selectLead, setLeadTab, shortcutsOpen, signOff, wb.leads.data, wb.selectedLeadId]);
 
   // Combine server pull notice (takes priority when reconcile is needed) with transient local notices.
   const activeToast: ToastNoticeData | null = useMemo(() => {
@@ -344,14 +427,24 @@ export function App() {
   const draftDisabled = !lead || !eligibility.eligible;
   const draftLabel = inTray ? "Edit draft" : "Draft accusation";
 
+  const workbenchStyle: CSSProperties & { "--sidebar-width": string } = { "--sidebar-width": `${sidebarWidth}px` };
+
   return (
+    <>
     <div
-      className="grid h-screen min-h-[540px] min-w-[960px] bg-canvas text-ink"
-      style={{ gridTemplateColumns: `${sidebarWidth}px minmax(0,1fr)` }}
+      className="workbench-shell bg-canvas text-ink"
+      style={workbenchStyle}
+      inert={intakeOpen}
+      hidden={intakeOpen}
     >
       <SchemeQueue
         dataset={dataset}
         availableDatasets={availableDatasets}
+        importedCases={importedCases}
+        importedCase={importedCase}
+        evidenceCount={evidenceCount}
+        evidenceOpen={evidenceOpen}
+        theme={theme}
         health={wb.health}
         overview={wb.overview}
         leads={wb.leads}
@@ -373,15 +466,23 @@ export function App() {
         onNeedEntryIndex={wb.ensureEntryIndex}
         onOpenTray={openTray}
         onOpenClaims={openClaims}
+        onOpenEvidence={openEvidence}
+        onNewCase={() => {
+          setEvidenceOpen(false);
+          setIntakeOpen(true);
+        }}
+        onSelectImportedCase={selectImportedCase}
+        onToggleTheme={onToggleTheme}
+        onSignOut={onSignOut}
       />
 
-      <div className="flex min-h-0 min-w-0 flex-col px-[8px] pb-[8px] pt-0">
-        <header className="flex h-[46px] shrink-0 items-center gap-3 pl-[12px] pr-[2px]">
-          <div className="flex min-w-0 flex-1 items-baseline gap-2">
-            <h1 className="m-0 min-w-0 truncate text-[13.5px] font-medium text-ink">
-              {lead?.title ?? (offline ? "Audit Clue Workbench" : "Loading scheme…")}
+      <div className="flex min-h-0 min-w-0 flex-col px-2.5 pb-2.5">
+        <header className="flex min-h-[58px] shrink-0 flex-wrap items-center gap-x-3 gap-y-1 px-2 py-1 max-[760px]:gap-x-1.5">
+          <div className="flex min-w-0 flex-1 items-baseline gap-2 max-[760px]:basis-full">
+            <h1 className="m-0 min-w-0 truncate text-[15.5px] font-medium text-ink">
+              {importedCase?.client ?? lead?.title ?? (offline || wb.leads.data ? "Audit Clue Workbench" : "Loading scheme…")}
             </h1>
-            {dataset === "final" && liveHealth ? (
+            {!importedCase && dataset === "final" && liveHealth ? (
               <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[11.5px] text-warn">
                 <Lock size={11} aria-hidden="true" />
                 Final · {pbcLocked ? "PBC locked" : "PBC open"} · {accuseLocked ? "accusations locked" : "accusations open"}
@@ -392,14 +493,20 @@ export function App() {
                 MOCK
               </span>
             ) : null}
+            {PRACTICE_READ_ONLY && !importedCase ? (
+              <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[11.5px] text-warn">
+                <Lock size={11} aria-hidden="true" /> Practice · Read-only
+              </span>
+            ) : null}
           </div>
 
+          {!importedCase ? <>
           <div className="flex shrink-0 items-center gap-[2px]">
             <button
               type="button"
               onClick={() => setLeadTab("checks")}
               disabled={!lead}
-              className={`flex h-[28px] cursor-pointer items-center gap-[6px] whitespace-nowrap rounded-[7px] border-none px-2.5 text-[12.5px] text-ink disabled:cursor-default disabled:opacity-40 ${
+              className={`flex h-[34px] cursor-pointer items-center gap-[6px] whitespace-nowrap rounded-[7px] border-none px-2.5 text-[12.5px] text-ink disabled:cursor-default disabled:opacity-40 ${
                 activeTab === "checks" ? "bg-tab-active" : "bg-transparent hover:bg-btn-secondary"
               }`}
             >
@@ -410,7 +517,7 @@ export function App() {
               type="button"
               onClick={() => setLeadTab("entries")}
               disabled={!lead}
-              className={`flex h-[28px] cursor-pointer items-center gap-[6px] whitespace-nowrap rounded-[7px] border-none px-2.5 text-[12.5px] text-ink disabled:cursor-default disabled:opacity-40 ${
+              className={`flex h-[34px] cursor-pointer items-center gap-[6px] whitespace-nowrap rounded-[7px] border-none px-2.5 text-[12.5px] text-ink disabled:cursor-default disabled:opacity-40 ${
                 activeTab === "entries" ? "bg-tab-active" : "bg-transparent hover:bg-btn-secondary"
               }`}
             >
@@ -419,12 +526,12 @@ export function App() {
             </button>
           </div>
 
-          <div className="ml-2 flex shrink-0 items-center gap-1.5">
+          {!PRACTICE_READ_ONLY ? <div className="flex shrink-0 items-center gap-1.5 min-[761px]:ml-2">
             <button
               type="button"
               disabled={rereadDisabled}
               onClick={() => wb.runReading(Boolean(lead?.reading))}
-              className="h-[28px] cursor-pointer whitespace-nowrap rounded-[7px] border-none bg-btn-secondary px-2.5 text-[12.5px] text-ink hover:bg-btn-secondary-hover disabled:cursor-not-allowed disabled:opacity-40"
+              className="h-[34px] cursor-pointer whitespace-nowrap rounded-[7px] border-none bg-btn-secondary px-2.5 text-[12.5px] text-ink hover:bg-btn-secondary-hover disabled:cursor-not-allowed disabled:opacity-40"
             >
               {rereadLabel}
             </button>
@@ -433,15 +540,27 @@ export function App() {
               disabled={draftDisabled}
               onClick={() => setDraftModalOpen(true)}
               title={draftDisabled && eligibility.unmet.length > 0 ? eligibility.unmet.join(" · ") : undefined}
-              className="h-[28px] cursor-pointer whitespace-nowrap rounded-[7px] border-none bg-ink px-3 text-[12.5px] font-medium text-white hover:bg-[#2c2c29] disabled:cursor-not-allowed disabled:opacity-30"
+              className="h-[34px] cursor-pointer whitespace-nowrap rounded-[7px] border-none bg-ink px-3 text-[12.5px] font-medium text-on-ink hover:bg-ink-hover disabled:cursor-not-allowed disabled:opacity-30"
             >
               {draftLabel}
             </button>
-          </div>
+          </div> : null}
+          </> : null}
         </header>
 
-        <main className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-[10px] border border-card-border bg-paper">
-          {offline ? (
+        <main className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-card-border bg-paper">
+          <div className="flex min-h-0 flex-1 flex-col" inert={evidenceOpen}>
+          {importedCase ? (
+            <section className="flex flex-1 flex-col items-start justify-center gap-2 p-8">
+              <h2 className="font-serif text-[28px]">No schemes yet</h2>
+              <p className="max-w-[440px] text-[14px] text-ink-3">
+                Imported evidence is available in this browser session. Scheme mining for uploaded cases is unavailable.
+              </p>
+              <button type="button" onClick={openEvidence} className="mt-2 inline-flex cursor-pointer items-center gap-2 rounded-lg bg-ink px-3.5 py-2 text-on-ink hover:bg-ink-hover">
+                <FolderOpen size={15} aria-hidden="true" /> Open Evidence
+              </button>
+            </section>
+          ) : offline ? (
             <OfflinePanel dataset={dataset} calls={bootCalls} onRetry={wb.refreshAll} />
           ) : (
             <div className="flex min-h-0 flex-1 flex-col">
@@ -500,7 +619,7 @@ export function App() {
                   <button
                     type="button"
                     onClick={() => wb.selectedLeadId && wb.selectLead(wb.selectedLeadId)}
-                    className="mt-2 h-[36px] cursor-pointer rounded-[8px] border-none bg-ink px-4 text-[14px] font-medium text-white"
+                    className="mt-2 h-[36px] cursor-pointer rounded-[8px] border-none bg-ink px-4 text-[14px] font-medium text-on-ink"
                   >
                     Retry scheme
                   </button>
@@ -517,12 +636,12 @@ export function App() {
                       />
                     ))}
                   </div>
-                  <div className="bg-[#EDEDEA] p-[18px]">
+                  <div className="bg-exhibit-mat p-[18px]">
                     <div className="flex h-full flex-col gap-3 bg-paper p-[30px]">
                       <span className="h-[18px] w-[55%] rounded-[4px] bg-line-soft" />
-                      <span className="mb-[10px] h-[11px] w-[35%] rounded-[4px] bg-[#F3F3F1]" />
+                      <span className="mb-[10px] h-[11px] w-[35%] rounded-[4px] bg-line-faint" />
                       {SKELETON_ROWS.map((row, idx) => (
-                        <span key={idx} className="h-[11px] rounded-[4px] bg-[#F3F3F1]" style={{ width: row.w2 }} />
+                        <span key={idx} className="h-[11px] rounded-[4px] bg-line-faint" style={{ width: row.w2 }} />
                       ))}
                     </div>
                   </div>
@@ -538,7 +657,18 @@ export function App() {
             </div>
           )}
 
-          <ToastNotice notice={activeToast} onDismiss={dismissToast} />
+          {!importedCase && !evidenceOpen ? <ToastNotice notice={activeToast} onDismiss={dismissToast} /> : null}
+          </div>
+          <EvidenceLibrary
+            open={evidenceOpen}
+            scope={evidenceScope}
+            onClose={closeEvidence}
+            onSelectLead={(id) => {
+              setEvidenceOpen(false);
+              selectLead(id);
+            }}
+            onCountChange={updateEvidenceCount}
+          />
         </main>
       </div>
 
@@ -548,7 +678,7 @@ export function App() {
           drafts={drafts}
           batch={tray.batches[dataset]}
           accuseLocked={accuseLocked}
-          leftOffsetPx={sidebarWidth + 14}
+          leftOffsetPx={sidebarWidth + 18}
           onRemove={(draftId) => tray.removeDraft(dataset, draftId)}
           onReview={() => {
             setDrawer(null);
@@ -562,7 +692,7 @@ export function App() {
         <StandingClaimsDrawer
           dataset={dataset}
           claims={wb.claims}
-          leftOffsetPx={sidebarWidth + 14}
+          leftOffsetPx={sidebarWidth + 18}
           onRefresh={() => void wb.refreshClaims()}
           onClose={() => setDrawer(null)}
         />
@@ -611,6 +741,9 @@ export function App() {
           }}
         />
       ) : null}
+      {shortcutsOpen ? <KeyboardShortcuts onClose={() => setShortcutsOpen(false)} /> : null}
     </div>
+    {intakeOpen ? <NewCase onCancel={() => setIntakeOpen(false)} onComplete={completeIntake} /> : null}
+    </>
   );
 }

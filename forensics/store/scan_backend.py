@@ -48,12 +48,32 @@ def build_duplicate_vendor_payments_sql(
     dataset: str,
     max_gap_days: int = DUP_INVOICE_MAX_GAP_DAYS,
     min_exposure: float = DUP_INVOICE_MIN_EXPOSURE,
+    pair_details: bool = False,
 ) -> tuple[str, dict[str, Any]]:
-    """Build parameterized ClickHouse SQL for unreversed double-paid vendor invoices with stem matching."""
+    """Build a vendor rollup or detailed pairs for unreversed double-paid invoices."""
     db = validate_database_name(database)
     ds = validate_partition_key(dataset, field_name="dataset")
     sql = f"""
-    WITH ap_entries AS (
+    WITH (lhs, rhs) -> (
+        lhs.1 != '' AND rhs.1 != '' AND (
+            lhs.1 = rhs.1
+            OR (length(lhs.2) >= 4 AND lhs.2 = rhs.2)
+            OR (
+                length(lhs.3) >= 5 AND length(rhs.3) >= 5 AND (
+                    editDistance(lhs.3, rhs.3) <= 2
+                    OR (
+                        length(lhs.3) = length(rhs.3)
+                        AND arraySort(extractAll(lhs.3, '.')) = arraySort(extractAll(rhs.3, '.'))
+                        AND arrayCount(
+                            ch -> ch.1 != ch.2,
+                            arrayZipUnaligned(extractAll(lhs.3, '.'), extractAll(rhs.3, '.'))
+                        ) <= 3
+                    )
+                )
+            )
+        )
+    ) AS similar_invoice_refs,
+    ap_entries AS (
         SELECT
             entry_number,
             posting_date,
@@ -63,15 +83,12 @@ def build_duplicate_vendor_payments_sql(
             lowerUTF8(replaceRegexpAll(vendor, '\\\\s+', ' ')) AS vnorm,
             upperUTF8(trimBoth(document_number)) AS doc_upper,
             replaceRegexpOne(
-                replaceRegexpOne(
-                    replaceRegexpOne(upperUTF8(trimBoth(document_number)), '^(?:A|R|CR|DUP|REV|COPY)-', ''),
-                    '(?:-[A0-9]|/[0-9]+|R)$',
-                    ''
-                ),
-                '^(?:20\\\\d{{2}}|19\\\\d{{2}})[-/]',
+                replaceRegexpOne(doc_upper, '^(?:A|R|CR|DUP|REV|COPY)-', ''),
+                '(?:-[A0-9]|/[0-9]+|R)$',
                 ''
             ) AS inv_stem,
-            round(sumIf(toFloat64(credit) - toFloat64(debit), position(account, 'AP 001') > 0), 2) AS net_ap
+            replaceRegexpOne(inv_stem, '^(?:20\\\\d{{2}}|19\\\\d{{2}})[-/]', '') AS inv_core,
+            sumIf(credit - debit, position(account, 'AP 001') > 0) AS net_ap
         FROM {db}.ledger
         WHERE dataset = {{ds:String}} AND source = 'Accounts Payable'
         GROUP BY entry_number, posting_date, document_number
@@ -82,7 +99,7 @@ def build_duplicate_vendor_payments_sql(
             min(memo) AS entry_memo,
             lowerUTF8(replaceRegexpAll(trimBoth(extract(entry_memo, '^AP pymt - (.+?)\\\\s+inv\\\\s+')), '\\\\s+', ' ')) AS vnorm,
             upperUTF8(trimBoth(extract(entry_memo, '^AP pymt - .+?\\\\s+inv\\\\s+(.+)$'))) AS inv_upper,
-            round(sumIf(toFloat64(debit) - toFloat64(credit), position(account, 'AP 001') > 0), 2) AS net_paid
+            sumIf(debit - credit, position(account, 'AP 001') > 0) AS net_paid
         FROM {db}.ledger
         WHERE dataset = {{ds:String}} AND source = 'Cash Disbursements'
         GROUP BY entry_number, posting_date, document_number
@@ -94,7 +111,7 @@ def build_duplicate_vendor_payments_sql(
     reversals AS (
         SELECT
             vnorm,
-            round(-net_ap, 2) AS amt,
+            -net_ap AS amt,
             groupArray(posting_date) AS rev_dates
         FROM ap_entries
         WHERE net_ap < 0
@@ -107,23 +124,32 @@ def build_duplicate_vendor_payments_sql(
             document_number,
             vendor,
             vnorm,
-            doc_upper,
-            inv_stem,
+            tuple(doc_upper, inv_stem, inv_core) AS invoice_ref,
             net_ap AS amt,
             toYYYYMM(posting_date) AS ym
         FROM ap_entries
         WHERE net_ap > 0
     ),
-    bucket_stats AS (
+    recurring_candidates AS (
         SELECT
             vnorm,
             amt,
+            groupArray(invoice_ref) AS refs,
             count() AS cnt,
-            uniqExact(ym) AS distinct_months,
-            uniqExact(doc_upper) AS distinct_docs,
-            uniqExact(inv_stem) AS distinct_stems
+            uniqExact(ym) AS distinct_months
         FROM pos_ap
         GROUP BY vnorm, amt
+        HAVING cnt >= 4 AND distinct_months >= 3
+    ),
+    recurring AS (
+        SELECT c.vnorm AS vnorm, c.amt AS amt, 1 AS is_recurring
+        FROM recurring_candidates AS c
+        LEFT JOIN reversals AS rv ON c.vnorm = rv.vnorm AND c.amt = rv.amt
+        WHERE empty(rv.rev_dates)
+          AND NOT arrayExists(
+              i -> arrayExists(ref -> similar_invoice_refs(c.refs[i], ref), arraySlice(c.refs, i + 1)),
+              arrayEnumerate(c.refs)
+          )
     ),
     paid_pos_ap AS (
         SELECT
@@ -132,20 +158,12 @@ def build_duplicate_vendor_payments_sql(
             p.document_number AS document_number,
             p.vendor AS vendor,
             p.vnorm AS vnorm,
-            p.doc_upper AS doc_upper,
-            p.inv_stem AS inv_stem,
+            p.invoice_ref AS invoice_ref,
             p.amt AS amt
         FROM pos_ap AS p
-        INNER JOIN cd_paid_keys AS c ON p.vnorm = c.vnorm AND p.doc_upper = c.inv_upper
-        INNER JOIN bucket_stats AS bs ON p.vnorm = bs.vnorm AND p.amt = bs.amt
-        LEFT JOIN reversals AS rv ON p.vnorm = rv.vnorm AND p.amt = rv.amt
-        WHERE NOT (
-            bs.cnt >= 4
-            AND bs.distinct_months >= 3
-            AND empty(rv.rev_dates)
-            AND bs.distinct_docs = bs.cnt
-            AND bs.distinct_stems = bs.cnt
-        )
+        INNER JOIN cd_paid_keys AS c ON p.vnorm = c.vnorm AND p.invoice_ref.1 = c.inv_upper
+        LEFT JOIN recurring AS r ON p.vnorm = r.vnorm AND p.amt = r.amt
+        WHERE r.is_recurring = 0
     ),
     raw_pairs AS (
         SELECT
@@ -154,18 +172,10 @@ def build_duplicate_vendor_payments_sql(
             a.amt AS amt,
             a.entry_number AS entry_a,
             b.entry_number AS entry_b,
-            a.doc_upper AS doc_a,
-            b.doc_upper AS doc_b,
+            a.invoice_ref.1 AS doc_a,
+            b.invoice_ref.1 AS doc_b,
             dateDiff('day', a.posting_date, b.posting_date) AS gap_days,
-            (
-                a.doc_upper = b.doc_upper
-                OR (length(a.inv_stem) >= 4 AND a.inv_stem = b.inv_stem)
-                OR (
-                    length(a.inv_stem) >= 5
-                    AND length(b.inv_stem) >= 5
-                    AND editDistance(a.inv_stem, b.inv_stem) <= 2
-                )
-            ) AS similar_ref,
+            similar_invoice_refs(a.invoice_ref, b.invoice_ref) AS similar_ref,
             arrayExists(
                 rd -> abs(dateDiff('day', a.posting_date, rd)) <= {{max_gap_days:Int32}},
                 rv.rev_dates
@@ -192,23 +202,50 @@ def build_duplicate_vendor_payments_sql(
     vendor_exposure AS (
         SELECT
             vnorm,
-            round(sum(entry_amt), 2) AS total_dup_exposure,
+            sum(entry_amt) AS total_dup_exposure,
             groupArray(entry_b) AS dup_entries
         FROM dedup_b_entries
         GROUP BY vnorm
     )
+    """
+    if pair_details:
+        sql += f"""
+        SELECT
+            vp.vendor AS supplier,
+            s.supplier_id AS supplier_id,
+            vp.entry_a AS entry_a,
+            vp.entry_b AS entry_b,
+            vp.doc_a AS invoice_a,
+            vp.doc_b AS invoice_b,
+            vp.amt AS amount,
+            vp.gap_days AS gap_days
+        FROM valid_pairs AS vp
+        INNER JOIN vendor_exposure AS ve ON vp.vnorm = ve.vnorm
+        LEFT JOIN (
+            SELECT
+                lowerUTF8(replaceRegexpAll(trimBoth(name), '\\\\s+', ' ')) AS vnorm,
+                if(uniqExact(supplier_id) = 1, min(supplier_id), '') AS supplier_id
+            FROM {db}.suppliers
+            WHERE dataset = {{ds:String}}
+            GROUP BY vnorm
+        ) AS s ON vp.vnorm = s.vnorm
+        WHERE toFloat64(ve.total_dup_exposure) >= {{min_exposure:Float64}}
+        ORDER BY vp.vnorm, vp.entry_a, vp.entry_b
+        """
+    else:
+        sql += """
     SELECT
         vp.vnorm AS vnorm,
         min(vp.vendor) AS vendor,
         count() AS pair_count,
         countIf(vp.similar_ref) AS similar_stem_pairs,
         length(ve.dup_entries) AS dup_entry_count,
-        ve.total_dup_exposure AS total_dup_exposure,
+        toFloat64(ve.total_dup_exposure) AS total_dup_exposure,
         arraySort(ve.dup_entries) AS dup_entries
     FROM valid_pairs AS vp
     INNER JOIN vendor_exposure AS ve ON vp.vnorm = ve.vnorm
     GROUP BY vp.vnorm, ve.total_dup_exposure, ve.dup_entries
-    HAVING ve.total_dup_exposure >= {{min_exposure:Float64}}
+    HAVING toFloat64(ve.total_dup_exposure) >= {min_exposure:Float64}
     ORDER BY similar_stem_pairs DESC, ve.total_dup_exposure DESC, vp.vnorm ASC
     """
     return sql.strip(), {

@@ -219,12 +219,12 @@ export function SignOffModal({
   const unindexedErrors = fieldErrors.filter((item) => item.index < 0 || item.index >= localDrafts.length);
 
   return (
-    <div className="fixed inset-0 z-[60] grid place-items-center bg-[#191917]/30 p-5">
+    <div className="fixed inset-0 z-[60] grid place-items-center bg-backdrop/50 p-5">
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="signoff-title"
-        className="flex max-h-[calc(100vh-40px)] w-[470px] max-w-full flex-col overflow-hidden rounded-[12px] bg-paper shadow-[0_24px_64px_rgba(20,20,19,0.20)]"
+        className="flex max-h-[calc(100vh-40px)] w-[560px] max-w-full flex-col overflow-hidden rounded-[12px] bg-paper shadow-[0_24px_64px_rgb(0_0_0/0.4)]"
       >
         <header className="shrink-0 px-5 pt-[18px]">
           <div className="flex items-center">
@@ -305,7 +305,7 @@ export function SignOffModal({
                   onChange={(event) => setPassphrase(event.target.value)}
                   autoComplete="off"
                   autoFocus
-                  className="h-[36px] w-full rounded-[7px] border border-[#DCDCD8] bg-paper px-2.5 text-[13px] text-ink outline-none focus:border-ink"
+                  className="h-[36px] w-full rounded-[7px] border border-line-strong bg-paper px-2.5 text-[13px] text-ink outline-none focus:border-ink"
                 />
               </label>
               {MOCK_ENABLED ? (
@@ -344,7 +344,7 @@ export function SignOffModal({
                 autoFocus
                 disabled={expired}
                 aria-label={`${OTP_LENGTH}-digit verification code`}
-                className="mt-3.5 block h-[44px] w-[172px] rounded-[8px] border border-[#DCDCD8] bg-paper px-3 font-mono text-[20px] tracking-[0.28em] text-ink tabular-nums outline-none focus:border-ink disabled:bg-mute-bg"
+                className="mt-3.5 block h-[44px] w-[172px] rounded-[8px] border border-line-strong bg-paper px-3 font-mono text-[20px] tracking-[0.28em] text-ink tabular-nums outline-none focus:border-ink disabled:bg-mute-bg"
               />
 
               {MOCK_ENABLED ? (
@@ -530,7 +530,7 @@ export function SignOffModal({
               type="submit"
               form="signoff-review"
               disabled={busy || passphrase.trim().length === 0}
-              className="h-[34px] cursor-pointer rounded-[7px] border-0 bg-rose-ink px-3.5 text-[12.5px] font-medium text-white transition-opacity hover:bg-rose-ink/90 disabled:cursor-not-allowed disabled:opacity-40"
+              className="h-[34px] cursor-pointer rounded-[7px] border-0 bg-rose-ink px-3.5 text-[12.5px] font-medium text-on-rose transition-opacity hover:bg-rose-ink/90 disabled:cursor-not-allowed disabled:opacity-40"
             >
               {busy ? "Sending code…" : "Send code"}
             </button>
@@ -541,7 +541,7 @@ export function SignOffModal({
               type="submit"
               form="signoff-otp"
               disabled={busy || code.length !== OTP_LENGTH || expired}
-              className="h-[34px] cursor-pointer rounded-[7px] border-0 bg-rose-ink px-3.5 text-[12.5px] font-medium text-white transition-opacity hover:bg-rose-ink/90 disabled:cursor-not-allowed disabled:opacity-40"
+              className="h-[34px] cursor-pointer rounded-[7px] border-0 bg-rose-ink px-3.5 text-[12.5px] font-medium text-on-rose transition-opacity hover:bg-rose-ink/90 disabled:cursor-not-allowed disabled:opacity-40"
             >
               {busy ? "Sending…" : "Confirm and send"}
             </button>

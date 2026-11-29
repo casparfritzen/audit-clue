@@ -7,7 +7,7 @@
  */
 import { ChevronDown, ChevronRight, ChevronUp, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { BLOCKING_CHECKS, CHECK_GROUPS, CHECK_LABELS } from "../config";
+import { BLOCKING_CHECKS, CHECK_GROUPS, CHECK_LABELS, PRACTICE_READ_ONLY } from "../config";
 import type { ReadingUi } from "../state/useWorkbench";
 import type { CheckCode, CheckStatus, DocMeta, LeadDetail } from "../types/contract";
 import { docDisplayName, exhibitLetter, shortSourceName } from "../utils/docHelpers";
@@ -302,7 +302,7 @@ export function ReadingPanel({
                                       e.stopPropagation();
                                       onOpenDocument(doc.document_id);
                                     }}
-                                    className="min-w-0 p-0 border-0 bg-transparent text-left text-ink underline underline-offset-[3px] decoration-[#CFCFCA] cursor-pointer text-[11.5px] truncate"
+                                    className="min-w-0 p-0 border-0 bg-transparent text-left text-ink underline underline-offset-[3px] decoration-ink-faint cursor-pointer text-[11.5px] truncate"
                                   >
                                     Exhibit {letter}
                                   </button>
@@ -329,7 +329,7 @@ export function ReadingPanel({
                                       e.stopPropagation();
                                       onFocusQuote(matchedQuote);
                                     }}
-                                    className="shadow-[inset_2px_0_0_#9F1239] ml-[38px] mr-6 mb-2.5 py-1 pl-2.5 w-[calc(100%-62px)] bg-transparent hover:bg-surface-subtle flex items-baseline gap-2 text-left cursor-pointer"
+                                    className="shadow-[inset_2px_0_0_var(--color-rose-ink)] ml-[38px] mr-6 mb-2.5 py-1 pl-2.5 w-[calc(100%-62px)] bg-transparent hover:bg-surface-subtle flex items-baseline gap-2 text-left cursor-pointer"
                                   >
                                     <span className="flex-1 min-w-0 font-serif text-[13px] leading-[1.38] text-ink wrap-anywhere">
                                       “{matchedQuote.text}”
@@ -399,7 +399,7 @@ export function ReadingPanel({
                           aria-pressed={isActive}
                           onClick={() => onFocusQuote(quote)}
                           className={`w-full text-left grid grid-cols-[minmax(0,1fr)_98px_94px] items-stretch border-b border-line cursor-pointer hover:bg-surface-subtle relative ${
-                            isActive ? "bg-[#F8F8F6]" : "bg-transparent"
+                            isActive ? "bg-hover" : "bg-transparent"
                           }`}
                         >
                           <span
@@ -446,7 +446,9 @@ export function ReadingPanel({
                 <span className="max-w-[340px] text-[12.5px] text-ink-3 [text-wrap:pretty]">
                   {lead.state === "lookalike"
                     ? "A dated disclosure clears this scheme."
-                    : "The nine checks run on held documents. Pull one entry first."}
+                    : PRACTICE_READ_ONLY
+                      ? "This preview shows checks from previously held evidence. This scheme has no held documents."
+                      : "The nine checks run on held documents. Pull one entry first."}
                 </span>
                 {lead.state !== "lookalike" ? (
                   <button
@@ -457,6 +459,13 @@ export function ReadingPanel({
                     Go to Entries
                   </button>
                 ) : null}
+              </>
+            ) : PRACTICE_READ_ONLY ? (
+              <>
+                <span className="text-[14px] font-medium text-ink">No saved reading</span>
+                <span className="max-w-[340px] text-[12.5px] text-ink-3">
+                  Open the held exhibits to review the evidence directly.
+                </span>
               </>
             ) : readingUi.status === "loading" ? (
               <>

@@ -1,5 +1,5 @@
 /**
- * Investigation stage for one selected scheme inside the floating white sheet card.
+ * Investigation stage for one selected scheme inside the workbench card.
  * Renders the actor proof-transition header above either the split Checks + Exhibit view
  * (58/42 or widened full-width exhibit) or the Entries + ClickHouse drill-down table.
  */
@@ -72,7 +72,7 @@ export function CaseStage({
       {tab === "checks" ? (
         <div
           className={`grid min-h-0 flex-1 ${
-            hideChecklist ? "grid-cols-1" : "grid-cols-[minmax(0,58fr)_minmax(0,42fr)]"
+            hideChecklist ? "grid-cols-1" : "grid-cols-[minmax(0,58fr)_minmax(0,42fr)] max-[760px]:grid-cols-1 max-[760px]:grid-rows-[minmax(0,1fr)_minmax(0,1fr)]"
           }`}
         >
           {!hideChecklist ? (
@@ -107,7 +107,6 @@ export function CaseStage({
               onTabChange("checks");
             }}
             onToggleFocus={onToggleFocus}
-            onGoToEntries={() => onTabChange("entries")}
             onJumpToEntry={onJumpToEntry}
           />
         </div>

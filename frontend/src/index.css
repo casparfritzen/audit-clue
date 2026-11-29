@@ -1,8 +1,5 @@
 /*
- * Audit Clue Workbench — global styles (v7 floating-sheet archival light theme).
- * Warm stone canvas (#F6F6F4), rounded white floating cards (#FFFFFF) with crisp hairlines
- * (#E6E6E3 / #ECECE9), Geist + Geist Mono + Newsreader typography, soft semantic status pills,
- * and rose evidence highlights (#F7DDE2 / #F0B9C3 / #9F1239).
+ * Audit Clue Workbench theme tokens, shared layout, and verified quote highlights.
  */
 @import "tailwindcss";
 
@@ -27,6 +24,14 @@
   --color-ink-4: #8c8c87;
   --color-ink-muted: #9b9b96;
   --color-ink-faint: #b4b4af;
+  --color-on-ink: #ffffff;
+  --color-on-rose: #ffffff;
+  --color-on-danger: #ffffff;
+  --color-ink-hover: #2c2c29;
+  --color-backdrop: #191917;
+  --color-exhibit-mat: #ededea;
+  --color-diagnostic: #fdfbf6;
+  --color-scrollbar: #dadad6;
 
   --color-card-border: #e6e6e3;
   --color-line: #ecece9;
@@ -59,8 +64,59 @@
   --color-rose-active: #f0b9c3;
 }
 
-:root {
+:root[data-theme="light"] {
   color-scheme: light;
+}
+
+:root:not([data-theme="light"]) {
+  color-scheme: dark;
+  --color-paper: #161618;
+  --color-canvas: #0a0a0b;
+  --color-surface-subtle: #1c1c1f;
+  --color-hover: #202023;
+  --color-selected: #26262a;
+  --color-tab-active: #313136;
+  --color-btn-secondary: #26262a;
+  --color-btn-secondary-hover: #35353b;
+  --color-ink: #fafafa;
+  --color-ink-body: #dadadf;
+  --color-ink-2: #c8c8ce;
+  --color-ink-3: #b4b4bc;
+  --color-ink-4: #9b9ba3;
+  --color-ink-muted: #9b9ba3;
+  --color-ink-faint: #71717b;
+  --color-on-ink: #0a0a0b;
+  --color-on-rose: #201017;
+  --color-on-danger: #201010;
+  --color-ink-hover: #dedee2;
+  --color-backdrop: #000000;
+  --color-exhibit-mat: #101012;
+  --color-diagnostic: #241d12;
+  --color-scrollbar: #424248;
+  --color-card-border: #2c2c31;
+  --color-line: #29292d;
+  --color-line-strong: #35353b;
+  --color-line-soft: #2c2c31;
+  --color-line-faint: #27272b;
+  --color-ok: #6bdb94;
+  --color-ok-bg: #0f2a1a;
+  --color-ok-bar: #42b773;
+  --color-bad: #ff8078;
+  --color-bad-strong: #ff9a94;
+  --color-bad-bg: #401c1f;
+  --color-bad-banner: #331618;
+  --color-bad-border: #603035;
+  --color-bad-bar: #ff6c73;
+  --color-warn: #ffc266;
+  --color-warn-bg: #33260a;
+  --color-warn-bar: #dfa443;
+  --color-mute: #b4b4bc;
+  --color-mute-bg: #28282c;
+  --color-mute-bar: #696970;
+  --color-rose-ink: #ff7a93;
+  --color-rose-row: #3a1520;
+  --color-rose-bg: #55202f;
+  --color-rose-active: #7a2b40;
 }
 
 html,
@@ -143,7 +199,7 @@ mark.quote-mark-inline[data-active="true"] {
 /* Subtle archival scrollbars. */
 * {
   scrollbar-width: thin;
-  scrollbar-color: #dadad6 transparent;
+  scrollbar-color: var(--color-scrollbar) transparent;
 }
 
 *::-webkit-scrollbar {
@@ -156,12 +212,38 @@ mark.quote-mark-inline[data-active="true"] {
 }
 
 *::-webkit-scrollbar-thumb {
-  background-color: #dadad6;
+  background-color: var(--color-scrollbar);
   border-radius: 3px;
 }
 
 *::-webkit-scrollbar-thumb:hover {
-  background-color: #b4b4af;
+  background-color: var(--color-ink-faint);
+}
+
+.workbench-shell {
+  display: grid;
+  height: 100dvh;
+  min-height: 540px;
+  grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
+}
+
+.workbench-shell[hidden] {
+  display: none;
+}
+
+@media (max-width: 760px) {
+  .workbench-shell {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 42dvh) minmax(0, 1fr);
+  }
+
+  .workbench-shell > :first-child {
+    padding: 8px 8px 0;
+  }
+
+  .workbench-resize {
+    display: none;
+  }
 }
 
 @keyframes spin-slow {

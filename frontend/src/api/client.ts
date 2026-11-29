@@ -9,7 +9,7 @@
  * - The dev mock adapter loads only inside `vite dev` with `VITE_MOCK=1`. The guarded dynamic
  *   import is dead code in `vite build`, so no fixture reaches `dist/`.
  */
-import { API_BASE, MOCK_ENABLED, TIMEOUTS_MS } from "../config";
+import { API_BASE, MOCK_ENABLED, PRACTICE_READ_ONLY, TIMEOUTS_MS } from "../config";
 import type {
   AccusationsResponse,
   ConfirmRequest,
@@ -77,6 +77,7 @@ function asArray<T>(value: unknown): T[] {
 
 /** Real transport: `fetch` with an abort timeout. Bodies are parsed as JSON when possible. */
 const fetchTransport: Transport = async ({ method, path, body, timeoutMs }) => {
+  if (PRACTICE_READ_ONLY && method !== "GET") return { status: 405, body: { error: "Practice preview is read-only" } };
   const controller = new AbortController();
   let timedOut = false;
   const timer = window.setTimeout(() => {
@@ -114,12 +115,9 @@ const fetchTransport: Transport = async ({ method, path, body, timeoutMs }) => {
 
 let transportPromise: Promise<Transport> | null = null;
 
-/** Picks the transport once. Both mock flags fold to false in normal `vite build`, tree-shaking mockAdapter out of `dist/`. */
+/** Picks the transport once and excludes the mock adapter from production builds. */
 async function loadTransport(): Promise<Transport> {
-  if (
-    (import.meta.env.DEV && import.meta.env.VITE_MOCK === "1") ||
-    import.meta.env.VITE_WARROOM_PREVIEW === "1"
-  ) {
+  if (import.meta.env.DEV && import.meta.env.VITE_MOCK === "1") {
     const mod = await import("./mockAdapter");
     return mod.mockTransport;
   }

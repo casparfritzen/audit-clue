@@ -23,18 +23,18 @@ export function ToastNotice({ notice, onDismiss }: ToastNoticeProps) {
   return (
     <div
       role="status"
-      className="absolute bottom-3 left-1/2 z-20 flex max-w-[480px] -translate-x-1/2 items-center gap-3 rounded-[8px] bg-ink px-3 py-2 text-[12px] text-white shadow-[0_10px_30px_rgba(20,20,19,0.18)]"
+      className="absolute bottom-3 left-1/2 z-20 flex w-max max-w-[min(480px,calc(100%-24px))] -translate-x-1/2 items-center gap-3 rounded-[8px] bg-ink px-3 py-2 text-[12px] text-on-ink shadow-[0_10px_30px_rgb(0_0_0/0.24)]"
     >
       <span className="min-w-0 text-[12px]">
         <span className="font-medium">{notice.title}</span>
-        {notice.detail ? <span className="text-[#B9B9B4]"> {notice.detail}</span> : null}
+        {notice.detail ? <span className="text-on-ink/80"> {notice.detail}</span> : null}
       </span>
 
       {notice.actionLabel && notice.onAction ? (
         <button
           type="button"
           onClick={notice.onAction}
-          className="h-[24px] shrink-0 cursor-pointer rounded-[5px] border-none bg-white px-2 text-[11.5px] font-medium whitespace-nowrap text-ink transition-colors hover:bg-selected"
+          className="h-[24px] shrink-0 cursor-pointer rounded-[5px] border-none bg-paper px-2 text-[11.5px] font-medium whitespace-nowrap text-ink transition-colors hover:bg-selected"
         >
           {notice.actionLabel}
         </button>
@@ -44,7 +44,7 @@ export function ToastNotice({ notice, onDismiss }: ToastNoticeProps) {
         type="button"
         onClick={onDismiss}
         aria-label="Dismiss"
-        className="grid h-[22px] w-[22px] shrink-0 cursor-pointer place-items-center rounded-[5px] border-none bg-transparent text-[#B9B9B4] transition-colors hover:bg-[#2E2E2B]"
+        className="grid h-[22px] w-[22px] shrink-0 cursor-pointer place-items-center rounded-[5px] border-none bg-transparent text-on-ink/80 transition-colors hover:bg-on-ink/15"
       >
         <X size={12} aria-hidden="true" />
       </button>

@@ -24,7 +24,6 @@ export interface DocumentViewerProps {
   focus: boolean;
   onSelectDoc: (documentId: string) => void;
   onToggleFocus: () => void;
-  onGoToEntries: () => void;
   onJumpToEntry: (entryNumber: string) => void;
 }
 
@@ -59,7 +58,6 @@ export function DocumentViewer({
   focus,
   onSelectDoc,
   onToggleFocus,
-  onGoToEntries,
   onJumpToEntry,
 }: DocumentViewerProps) {
   const [zoom, setZoom] = useState<number>(DEFAULT_ZOOM);
@@ -143,18 +141,8 @@ export function DocumentViewer({
   if (lead.documents.length === 0 || activeDoc === null) {
     return (
       <section className="flex h-full min-h-0 min-w-0 flex-col border-l border-line bg-paper" aria-label="Exhibits">
-        <div className="flex flex-1 flex-col justify-center p-7">
-          <div className="text-[18px] font-normal text-ink">No exhibits yet</div>
-          <p className="mt-1.5 mb-0 max-w-[300px] text-[12.5px] text-ink-3 text-pretty">
-            Pull one entry to request its source documents. The ledger names alone are not evidence.
-          </p>
-          <button
-            type="button"
-            onClick={onGoToEntries}
-            className="mt-3.5 h-[32px] self-start cursor-pointer rounded-[3px] border border-ink bg-transparent px-3.5 text-[12.5px] text-ink transition-colors hover:bg-hover"
-          >
-            Go to entries
-          </button>
+        <div className="grid flex-1 place-items-center p-7">
+          <p className="m-0 text-[14px] text-ink-3">No exhibits held</p>
         </div>
       </section>
     );
@@ -216,8 +204,8 @@ export function DocumentViewer({
                 onClick={() => onSelectDoc(doc.document_id)}
                 className={`flex cursor-pointer items-baseline gap-1.5 border-none bg-transparent pt-[3px] pb-[8px] transition-colors hover:text-ink ${
                   isActive
-                    ? "min-w-[36px] flex-[0_1_auto] text-ink shadow-[inset_0_-2px_0_#191917]"
-                    : "flex-none text-[#7A7873]"
+                    ? "min-w-[36px] flex-[0_1_auto] text-ink shadow-[inset_0_-2px_0_var(--color-ink)]"
+                    : "flex-none text-ink-3"
                 }`}
               >
                 <span
@@ -301,7 +289,7 @@ export function DocumentViewer({
         {showQuoteNotFound ? (
           <div
             role="alert"
-            className="mx-5 mt-3 rounded-[7px] bg-bad-banner px-3 py-2 text-[12px] shadow-[inset_3px_0_0_#B42A28] text-pretty"
+            className="mx-5 mt-3 rounded-[7px] bg-bad-banner px-3 py-2 text-[12px] shadow-[inset_3px_0_0_var(--color-bad-strong)] text-pretty"
           >
             <span className="font-medium text-bad-strong">Quote not found in this exhibit.</span>{" "}
             <span className="text-ink-body">{activeQuoteHere.text}</span>
@@ -325,7 +313,7 @@ export function DocumentViewer({
                 title="File details"
                 aria-expanded={infoOpen}
                 className={`grid h-[24px] w-[24px] cursor-pointer place-items-center rounded-[6px] border text-ink-3 transition-colors hover:text-ink ${
-                  infoOpen ? "border-[#CFCFCA] bg-selected" : "border-line-strong bg-paper hover:bg-hover"
+                  infoOpen ? "border-ink-faint bg-selected" : "border-line-strong bg-paper hover:bg-hover"
                 }`}
               >
                 <Info size={12.5} aria-hidden="true" />
@@ -379,9 +367,9 @@ export function DocumentViewer({
           ) : state.status === "loading" || docView === null ? (
             <div aria-busy="true" aria-label={`Loading ${activeDoc.filename}`} className="flex flex-col gap-2.5">
               <span className="h-[15px] w-[55%] rounded-[4px] bg-line-soft" />
-              <span className="mb-2 h-[9px] w-[35%] rounded-[4px] bg-[#F3F3F1]" />
+              <span className="mb-2 h-[9px] w-[35%] rounded-[4px] bg-line-faint" />
               {SKELETON_WIDTHS.map((width, index) => (
-                <span key={index} style={{ width }} className="h-[9px] rounded-[4px] bg-[#F3F3F1]" />
+                <span key={index} style={{ width }} className="h-[9px] rounded-[4px] bg-line-faint" />
               ))}
             </div>
           ) : docView.view.kind === "table" ? (
