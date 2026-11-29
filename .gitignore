@@ -1,0 +1,20 @@
+.env*
+!.env.example
+raw_data/
+*.csv
+*.gz
+*.parquet
+*.zip
+.venv
+venv/
+node_modules
+__pycache__/
+*.pyc
+.pytest_cache/
+dist/
+build/
+.DS_Store
+
+# Google OAuth client credentials downloaded from Cloud Console (never commit)
+client_secret*.json
+*.apps.googleusercontent.com.json
