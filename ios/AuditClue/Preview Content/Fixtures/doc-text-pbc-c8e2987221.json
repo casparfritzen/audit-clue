@@ -1,0 +1,48 @@
+{
+  "document_id": "pbc-c8e2987221",
+  "entry_number": "GJ-2025-0033450",
+  "filename": "account_holder-ACCT-785719231206.html",
+  "content_type": "text/html",
+  "sha256": "ab249243da86babed8f78804a76206f101de80a39dc856029a499a4ca0f12a2d",
+  "view": {
+    "kind": "text",
+    "blocks": [
+      {
+        "type": "p",
+        "text": "Account holder confirmation"
+      },
+      {
+        "type": "row",
+        "cells": [
+          "Account",
+          "ACCT-785719231206"
+        ]
+      },
+      {
+        "type": "row",
+        "cells": [
+          "Account holder",
+          "Maria A. Weswell"
+        ]
+      },
+      {
+        "type": "row",
+        "cells": [
+          "Holder type",
+          "Individual"
+        ]
+      },
+      {
+        "type": "row",
+        "cells": [
+          "Opened",
+          "2025-10-30"
+        ]
+      },
+      {
+        "type": "p",
+        "text": "This is a personal account. It is not held by Vexford Security LLC."
+      }
+    ]
+  }
+}

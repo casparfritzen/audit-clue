@@ -1,0 +1,175 @@
+{
+  "transaction_id": "GJ-2025-0041872",
+  "outcome": "fetched",
+  "units_charged": 1,
+  "documents": [
+    {
+      "document_id": "pbc-bf597722f5",
+      "entry_number": "GJ-2025-0041872",
+      "filename": "dispatch_record-41872.csv",
+      "content_type": "text/csv",
+      "sha256": "f63e8b94e0762ad6f1318a9f18b4a6792b95eddc29fc21923bb2f95f24217ae5"
+    },
+    {
+      "document_id": "pbc-4f08fac2c1",
+      "entry_number": "GJ-2025-0041872",
+      "filename": "entry_correspondence-41872.html",
+      "content_type": "text/html",
+      "sha256": "98316134f503c04849aaffad69763839a770734c3cf64f348bcf967debe1643d"
+    },
+    {
+      "document_id": "pbc-a8aaffcc5d",
+      "entry_number": "GJ-2025-0041872",
+      "filename": "incentive_statement-577340.html",
+      "content_type": "text/html",
+      "sha256": "8671d6967f7fec507c3141df1da600110c903f36cc56676c1563aa5782eeacb5"
+    }
+  ],
+  "unavailable": [],
+  "usage": {
+    "metered_units": 24
+  },
+  "usage_fetched_at": "2026-11-29T03:51:48.814Z",
+  "lead": {
+    "lead_id": "L-b40f19d3",
+    "title": "Year-end sales invoiced before dispatch, reversed in January",
+    "typologies": [
+      "revenue_cutoff_reversal"
+    ],
+    "entity": {
+      "id": "CUS-00291",
+      "name": "Brightmoor Industrial Supply",
+      "kind": "customer"
+    },
+    "ledger_actors": [
+      {
+        "person_id": "P-5902",
+        "employee_id": "655902",
+        "name": "Laura Winwood",
+        "title": "AR Clerk",
+        "department": "Finance",
+        "ledger_role": "preparer"
+      },
+      {
+        "person_id": "P-1344",
+        "employee_id": "671344",
+        "name": "Aisha Blackwick",
+        "title": "GL Accountant",
+        "department": "Finance",
+        "ledger_role": "approver"
+      }
+    ],
+    "entry_count": 5,
+    "exposure_amount": 184620,
+    "held_entry_count": 1,
+    "state": "docs_held",
+    "named_actor": null,
+    "cleared_reason": null,
+    "signals": [
+      {
+        "code": "revenue_cutoff_reversal",
+        "summary": "3 invoices posted 12/30–12/31/2025 total $184,620.00. 2 were reversed 01/06–01/08/2026.",
+        "record_paths": [
+          "records/company/customer-list.csv",
+          "records/trial_balance/2025-12.csv"
+        ]
+      }
+    ],
+    "entries": [
+      {
+        "entry_number": "GJ-2025-0041872",
+        "posting_date": "12/30/2025",
+        "source": "Sales",
+        "document_number": "CI-58831",
+        "memo": "Brightmoor Industrial Supply — SO-77120 presses",
+        "amount": 96400,
+        "preparer": "Laura Winwood",
+        "approver": "Aisha Blackwick",
+        "diagnostic": true,
+        "pull": "held",
+        "document_ids": [
+          "pbc-bf597722f5",
+          "pbc-4f08fac2c1",
+          "pbc-a8aaffcc5d"
+        ]
+      },
+      {
+        "entry_number": "GJ-2025-0041903",
+        "posting_date": "12/31/2025",
+        "source": "Sales",
+        "document_number": "CI-58847",
+        "memo": "Brightmoor Industrial Supply — SO-77134 spares",
+        "amount": 52720,
+        "preparer": "Laura Winwood",
+        "approver": "Aisha Blackwick",
+        "diagnostic": false,
+        "pull": "not_pulled",
+        "document_ids": []
+      },
+      {
+        "entry_number": "GJ-2025-0041911",
+        "posting_date": "12/31/2025",
+        "source": "Sales",
+        "document_number": "CI-58852",
+        "memo": "Brightmoor Industrial Supply — SO-77139 service contract",
+        "amount": 35500,
+        "preparer": "Laura Winwood",
+        "approver": "Aisha Blackwick",
+        "diagnostic": false,
+        "pull": "no_evidence",
+        "document_ids": []
+      },
+      {
+        "entry_number": "GJ-2026-0000316",
+        "posting_date": "01/06/2026",
+        "source": "Sales",
+        "document_number": "CN-00412",
+        "memo": "Credit note — reverse CI-58831",
+        "amount": 96400,
+        "preparer": "Laura Winwood",
+        "approver": "Aisha Blackwick",
+        "diagnostic": false,
+        "pull": "unavailable",
+        "document_ids": []
+      },
+      {
+        "entry_number": "GJ-2026-0000342",
+        "posting_date": "01/08/2026",
+        "source": "Sales",
+        "document_number": "CN-00419",
+        "memo": "Credit note — reverse CI-58847",
+        "amount": 52720,
+        "preparer": "Laura Winwood",
+        "approver": "Aisha Blackwick",
+        "diagnostic": false,
+        "pull": "not_pulled",
+        "document_ids": []
+      }
+    ],
+    "documents": [
+      {
+        "document_id": "pbc-bf597722f5",
+        "entry_number": "GJ-2025-0041872",
+        "filename": "dispatch_record-41872.csv",
+        "content_type": "text/csv",
+        "sha256": "f63e8b94e0762ad6f1318a9f18b4a6792b95eddc29fc21923bb2f95f24217ae5"
+      },
+      {
+        "document_id": "pbc-4f08fac2c1",
+        "entry_number": "GJ-2025-0041872",
+        "filename": "entry_correspondence-41872.html",
+        "content_type": "text/html",
+        "sha256": "98316134f503c04849aaffad69763839a770734c3cf64f348bcf967debe1643d"
+      },
+      {
+        "document_id": "pbc-a8aaffcc5d",
+        "entry_number": "GJ-2025-0041872",
+        "filename": "incentive_statement-577340.html",
+        "content_type": "text/html",
+        "sha256": "8671d6967f7fec507c3141df1da600110c903f36cc56676c1563aa5782eeacb5"
+      }
+    ],
+    "reading": null,
+    "claims": []
+  }
+}

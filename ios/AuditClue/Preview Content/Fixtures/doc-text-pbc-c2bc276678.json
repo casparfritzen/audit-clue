@@ -1,0 +1,72 @@
+{
+  "document_id": "pbc-c2bc276678",
+  "entry_number": "GJ-2025-0028114",
+  "filename": "purchase_order-PO-62203.html",
+  "content_type": "text/html",
+  "sha256": "9cca38f00e372d33981a3082de7ae739448c24ccc2de700f51bf481689d9849d",
+  "view": {
+    "kind": "text",
+    "blocks": [
+      {
+        "type": "p",
+        "text": "Purchase order"
+      },
+      {
+        "type": "row",
+        "cells": [
+          "Purchase order",
+          "PO-62203"
+        ]
+      },
+      {
+        "type": "row",
+        "cells": [
+          "Supplier",
+          "Quorport Consulting Inc (SUP-00733)"
+        ]
+      },
+      {
+        "type": "row",
+        "cells": [
+          "Requested by",
+          "Aisha A. Langwell, Maintenance Manager"
+        ]
+      },
+      {
+        "type": "row",
+        "cells": [
+          "Approved by",
+          "Cyrus Halworth, Finance Manager"
+        ]
+      },
+      {
+        "type": "row",
+        "cells": [
+          "Order date",
+          "2025-06-02"
+        ]
+      },
+      {
+        "type": "row",
+        "cells": [
+          "Description",
+          "Predictive maintenance study, press line 3"
+        ]
+      },
+      {
+        "type": "row",
+        "cells": [
+          "Amount",
+          "$18,400.00"
+        ]
+      },
+      {
+        "type": "row",
+        "cells": [
+          "Payment terms",
+          "5 days net (contract)"
+        ]
+      }
+    ]
+  }
+}

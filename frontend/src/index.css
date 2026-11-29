@@ -1,0 +1,181 @@
+/*
+ * Audit Clue Workbench — global styles (v7 floating-sheet archival light theme).
+ * Warm stone canvas (#F6F6F4), rounded white floating cards (#FFFFFF) with crisp hairlines
+ * (#E6E6E3 / #ECECE9), Geist + Geist Mono + Newsreader typography, soft semantic status pills,
+ * and rose evidence highlights (#F7DDE2 / #F0B9C3 / #9F1239).
+ */
+@import "tailwindcss";
+
+@theme {
+  --font-serif: "Newsreader", Georgia, "Times New Roman", serif;
+  --font-sans: "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-paper: #ffffff;
+  --color-canvas: #f6f6f4;
+  --color-surface-subtle: #fafaf8;
+  --color-hover: #f7f7f5;
+  --color-selected: #f2f2ef;
+  --color-tab-active: #e9e9e6;
+  --color-btn-secondary: #eaeae7;
+  --color-btn-secondary-hover: #e3e3e0;
+
+  --color-ink: #191917;
+  --color-ink-body: #3e3e3a;
+  --color-ink-2: #55554f;
+  --color-ink-3: #6a6a65;
+  --color-ink-4: #8c8c87;
+  --color-ink-muted: #9b9b96;
+  --color-ink-faint: #b4b4af;
+
+  --color-card-border: #e6e6e3;
+  --color-line: #ecece9;
+  --color-line-strong: #e3e3e0;
+  --color-line-soft: #efefec;
+  --color-line-faint: #f0f0ed;
+
+  --color-ok: #1d7a43;
+  --color-ok-bg: #e6f4ea;
+  --color-ok-bar: #34a060;
+
+  --color-bad: #c8312f;
+  --color-bad-strong: #b42a28;
+  --color-bad-bg: #fce8e8;
+  --color-bad-banner: #fcf1f1;
+  --color-bad-border: #f3dada;
+  --color-bad-bar: #e5484d;
+
+  --color-warn: #93590a;
+  --color-warn-bg: #faf0da;
+  --color-warn-bar: #e0a23a;
+
+  --color-mute: #5d5d58;
+  --color-mute-bg: #efefec;
+  --color-mute-bar: #c4c4bf;
+
+  --color-rose-ink: #9f1239;
+  --color-rose-row: #fbeff1;
+  --color-rose-bg: #f7dde2;
+  --color-rose-active: #f0b9c3;
+}
+
+:root {
+  color-scheme: light;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  overflow: hidden;
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  line-height: 1.42;
+  background-color: var(--color-canvas);
+  color: var(--color-ink);
+  -webkit-font-smoothing: antialiased;
+}
+
+a {
+  color: var(--color-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--color-ink-muted);
+}
+
+/* Entry numbers, document IDs, employee IDs and amounts. */
+.mono-id {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Long values wrap instead of forcing horizontal scroll. */
+.wrap-anywhere {
+  overflow-wrap: anywhere;
+}
+
+/* Verified-quote highlight inside escaped document text (rose v7 palette). */
+mark.quote-mark {
+  background-color: var(--color-rose-bg);
+  color: var(--color-ink);
+  font-weight: 600;
+  padding: 1px 0;
+  border-radius: 1px;
+}
+
+mark.quote-mark[data-active="true"] {
+  background-color: var(--color-rose-active);
+  outline: 1.5px solid var(--color-ink);
+  outline-offset: 0;
+}
+
+/* Transparent-background variant used inside already-tinted table/record rows. */
+mark.quote-mark-inline {
+  background-color: transparent;
+  color: inherit;
+  font-weight: 600;
+}
+
+mark.quote-mark-inline[data-active="true"] {
+  outline: 1.5px solid var(--color-ink);
+  outline-offset: 0;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-ink);
+  outline-offset: 1px;
+}
+
+/* Subtle archival scrollbars. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #dadad6 transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background-color: #dadad6;
+  border-radius: 3px;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background-color: #b4b4af;
+}
+
+@keyframes spin-slow {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.spin {
+  animation: spin-slow 0.9s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spin {
+    animation-duration: 2.4s;
+  }
+}

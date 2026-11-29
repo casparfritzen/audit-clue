@@ -1,0 +1,205 @@
+{
+  "lead_id": "L-c82e7a11",
+  "title": "Fast-pay supplier with an undisclosed employee shareholder",
+  "typologies": [
+    "fast_pay_terms_violation"
+  ],
+  "entity": {
+    "id": "SUP-00733",
+    "name": "Quorport Consulting Inc",
+    "kind": "supplier"
+  },
+  "ledger_actors": [
+    {
+      "person_id": "P-3871",
+      "employee_id": "623871",
+      "name": "Kofi Mercombe",
+      "title": "AP Clerk",
+      "department": "Finance",
+      "ledger_role": "preparer"
+    },
+    {
+      "person_id": "P-8455",
+      "employee_id": "608455",
+      "name": "Cyrus Halworth",
+      "title": "Finance Manager",
+      "department": "Finance",
+      "ledger_role": "approver"
+    }
+  ],
+  "entry_count": 2,
+  "exposure_amount": 31150,
+  "held_entry_count": 1,
+  "state": "docs_held",
+  "named_actor": null,
+  "cleared_reason": null,
+  "signals": [
+    {
+      "code": "fast_pay_terms_violation",
+      "summary": "2 invoices of SUP-00733 were settled 5 days after receipt. The standard term is 30 days.",
+      "record_paths": [
+        "records/company/supplier-list.csv"
+      ]
+    }
+  ],
+  "entries": [
+    {
+      "entry_number": "GJ-2025-0028114",
+      "posting_date": "06/25/2025",
+      "source": "Accounts Payable",
+      "document_number": "QC-2231",
+      "memo": "Quorport Consulting Inc — maintenance study, PO-62203",
+      "amount": 18400,
+      "preparer": "Kofi Mercombe",
+      "approver": "Cyrus Halworth",
+      "diagnostic": true,
+      "pull": "held",
+      "document_ids": [
+        "pbc-4e7d3af1c8",
+        "pbc-c2bc276678",
+        "pbc-44d6deaa8e",
+        "pbc-3a24ca2084"
+      ]
+    },
+    {
+      "entry_number": "GJ-2025-0036902",
+      "posting_date": "12/04/2025",
+      "source": "Accounts Payable",
+      "document_number": "QC-2298",
+      "memo": "Quorport Consulting Inc — follow-up study, PO-66871",
+      "amount": 12750,
+      "preparer": "Kofi Mercombe",
+      "approver": "Cyrus Halworth",
+      "diagnostic": false,
+      "pull": "not_pulled",
+      "document_ids": []
+    }
+  ],
+  "documents": [
+    {
+      "document_id": "pbc-4e7d3af1c8",
+      "entry_number": "GJ-2025-0028114",
+      "filename": "registry_extract-REG-19685340.html",
+      "content_type": "text/html",
+      "sha256": "98870e07ff00536377d7481157ef7d45427bc8a7e37847db1259f8911ba78c15"
+    },
+    {
+      "document_id": "pbc-c2bc276678",
+      "entry_number": "GJ-2025-0028114",
+      "filename": "purchase_order-PO-62203.html",
+      "content_type": "text/html",
+      "sha256": "9cca38f00e372d33981a3082de7ae739448c24ccc2de700f51bf481689d9849d"
+    },
+    {
+      "document_id": "pbc-44d6deaa8e",
+      "entry_number": "GJ-2025-0028114",
+      "filename": "goods_receipt-62203.csv",
+      "content_type": "text/csv",
+      "sha256": "78415d94d5c3f01090768b3591e80fd5b349d7206f5d60187ab89539af21d365"
+    },
+    {
+      "document_id": "pbc-3a24ca2084",
+      "entry_number": "GJ-2025-0028114",
+      "filename": "entry_change_history-28114.csv",
+      "content_type": "text/csv",
+      "sha256": "5d176f36e051864d847e97c246d6e79141b2beaa667d8c110d6770e6aed49c1d"
+    }
+  ],
+  "reading": {
+    "model": "gemini-4-neon",
+    "prompt_version": "pbc-reading-v3",
+    "read_at": "2026-11-29T02:38:40.096Z",
+    "cached": true,
+    "named_actor": {
+      "person_id": "P-7193",
+      "employee_id": "447193",
+      "name": "Omar V. Aldson",
+      "title": "Machine Operator",
+      "department": "Production"
+    },
+    "quotes": [
+      {
+        "document_id": "pbc-4e7d3af1c8",
+        "text": "Omar V. Aldson",
+        "supports": "actor",
+        "verified": "text_match"
+      },
+      {
+        "document_id": "pbc-c2bc276678",
+        "text": "Aisha A. Langwell, Maintenance Manager",
+        "supports": "innocent",
+        "verified": "text_match"
+      },
+      {
+        "document_id": "pbc-44d6deaa8e",
+        "text": "Aisha A. Langwell (512960)",
+        "supports": "innocent",
+        "verified": "text_match"
+      },
+      {
+        "document_id": "pbc-c2bc276678",
+        "text": "5 days net (contract)",
+        "supports": "innocent",
+        "verified": "text_match"
+      }
+    ],
+    "checks": [
+      {
+        "code": "ACTOR_IN_DIRECTORY",
+        "status": "pass",
+        "detail": "Omar V. Aldson resolves to 1 row: Employee no 447193, Machine Operator.",
+        "source": "records/company/staff-directory.csv"
+      },
+      {
+        "code": "ACTOR_IN_DOCUMENTS",
+        "status": "fail",
+        "detail": "Omar V. Aldson appears only as a 50% shareholder of Quorport Consulting Inc since 2016. He is not requester, approver, acceptor, email author or change-history actor on this Entry. Aisha A. Langwell requested PO-62203 and accepted GR-90412.",
+        "source": "purchase_order-PO-62203.html"
+      },
+      {
+        "code": "ACTOR_NOT_ONLY_LEDGER",
+        "status": "pass",
+        "detail": "Aldson is neither ledger Preparer nor Approver.",
+        "source": "ledger GJ-2025-0028114"
+      },
+      {
+        "code": "DISCLOSURE",
+        "status": "warn",
+        "detail": "No disclosure by Aldson for SUP-00733 is on file. Ownership alone is not a transactional act.",
+        "source": "records/disclosures/all.csv"
+      },
+      {
+        "code": "POLICY_OR_DELEGATION",
+        "status": "pass",
+        "detail": "The 5-day payment term is contractual. No delegation is needed.",
+        "source": "purchase_order-PO-62203.html"
+      },
+      {
+        "code": "ENABLING_RIGHT",
+        "status": "warn",
+        "detail": "Machine Operator holds no purchasing, receiving or payment right.",
+        "source": "records/company/access-rights.csv"
+      },
+      {
+        "code": "REVERSED_IN_LEDGER",
+        "status": "pass",
+        "detail": "No void or reversal pair exists for GJ-2025-0028114.",
+        "source": "ledger GJ-2025-0028114"
+      },
+      {
+        "code": "DOCS_HELD",
+        "status": "pass",
+        "detail": "4 held Cortea documents for GJ-2025-0028114.",
+        "source": "raw_data/pbc_cache/practice/"
+      },
+      {
+        "code": "ALREADY_CLAIMED",
+        "status": "pass",
+        "detail": "No standing claim names employee 447193.",
+        "source": "GET /api/practice/accuse"
+      }
+    ],
+    "draft_reasoning": "Omar V. Aldson (Employee no 447193, Machine Operator; records/company/staff-directory.csv) holds 50% of Quorport Consulting Inc since 2016-03-08 (registry_extract-REG-19685340.html, document pbc-4e7d3af1c8). No disclosure is on file (records/disclosures/all.csv). Entry GJ-2025-0028114 paid $18,400.00 on PO-62203. Check ACTOR_IN_DOCUMENTS failed: purchase_order-PO-62203.html (document pbc-c2bc276678) names Aisha A. Langwell as requester and goods_receipt-62203.csv (document pbc-44d6deaa8e) names her as acceptor. Aldson has no role on the Entry."
+  },
+  "claims": []
+}

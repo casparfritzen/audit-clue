@@ -1,0 +1,86 @@
+# XcodeGen spec for the native Audit Clue Workbench (SwiftUI, iOS/iPadOS 18+).
+# Regenerate the project after adding or removing files:  cd app/audit-clue/ios && xcodegen generate
+name: AuditClue
+options:
+  bundleIdPrefix: dev.auditclue
+  deploymentTarget:
+    iOS: "18.0"
+  createIntermediateGroups: true
+  groupSortPosition: top
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_APPROACHABLE_CONCURRENCY: YES
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    DEVELOPMENT_TEAM: ""
+    CODE_SIGN_STYLE: Automatic
+targets:
+  AuditClue:
+    type: application
+    platform: iOS
+    sources:
+      - path: AuditClue
+        # Fixtures feed tests and previews only. They never ship in the app bundle.
+        excludes:
+          - "Preview Content/Fixtures/**"
+    info:
+      path: AuditClue/Resources/Info.plist
+      properties:
+        CFBundleDisplayName: Audit Clue
+        CFBundleShortVersionString: "1.0"
+        CFBundleVersion: "1"
+        UILaunchScreen:
+          UIColorName: ""
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        # Callback scheme of the Google sign-in redirect (auditclue://auth?token=…&email=…).
+        CFBundleURLTypes:
+          - CFBundleURLName: dev.auditclue.workbench.auth
+            CFBundleURLSchemes:
+              - auditclue
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.auditclue.workbench
+        PRODUCT_NAME: AuditClue
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SWIFT_DEFAULT_ACTOR_ISOLATION: nonisolated
+        SWIFT_STRICT_CONCURRENCY: complete
+        DEVELOPMENT_ASSET_PATHS: "\"AuditClue/Preview Content\""
+        ENABLE_PREVIEWS: YES
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: ""
+  AuditClueTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: AuditClueTests
+      - path: AuditClue/Preview Content/Fixtures
+        type: folder
+        buildPhase: resources
+    dependencies:
+      - target: AuditClue
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.auditclue.workbench.tests
+        SWIFT_DEFAULT_ACTOR_ISOLATION: nonisolated
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  AuditClue:
+    build:
+      targets:
+        AuditClue: all
+        AuditClueTests: [test]
+    test:
+      targets:
+        - AuditClueTests
+      gatherCoverageData: false

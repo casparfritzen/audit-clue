@@ -1,0 +1,90 @@
+{
+  "model": "gemini-4-neon",
+  "prompt_version": "pbc-reading-v3",
+  "read_at": "2026-11-29T03:51:49.916Z",
+  "cached": false,
+  "named_actor": {
+    "person_id": "P-7340",
+    "employee_id": "577340",
+    "name": "Dario F. Kestrell",
+    "title": "Regional Sales Manager",
+    "department": "Sales"
+  },
+  "quotes": [
+    {
+      "document_id": "pbc-4f08fac2c1",
+      "text": "invoice it in full today. Dispatch follows in January; I need it in the December numbers.",
+      "supports": "actor",
+      "verified": "text_match"
+    },
+    {
+      "document_id": "pbc-bf597722f5",
+      "text": "2026-01-09",
+      "supports": "scheme",
+      "verified": "text_match"
+    },
+    {
+      "document_id": "pbc-a8aaffcc5d",
+      "text": "Without the invoices dated 12/29–12/31 the Q4 target is missed by $153,140.00.",
+      "supports": "scheme",
+      "verified": "text_match"
+    }
+  ],
+  "checks": [
+    {
+      "code": "ACTOR_IN_DIRECTORY",
+      "status": "pass",
+      "detail": "Dario F. Kestrell resolves to 1 row: Employee no 577340, Regional Sales Manager.",
+      "source": "records/company/staff-directory.csv"
+    },
+    {
+      "code": "ACTOR_IN_DOCUMENTS",
+      "status": "pass",
+      "detail": "Email author who told AR to release the billing hold before dispatch.",
+      "source": "entry_correspondence-41872.html"
+    },
+    {
+      "code": "ACTOR_NOT_ONLY_LEDGER",
+      "status": "pass",
+      "detail": "Ledger Preparer is Laura Winwood (655902). Kestrell appears in held documents only.",
+      "source": "ledger GJ-2025-0041872"
+    },
+    {
+      "code": "DISCLOSURE",
+      "status": "pass",
+      "detail": "No disclosure applies to a customer cut-off scheme.",
+      "source": "records/disclosures/all.csv"
+    },
+    {
+      "code": "POLICY_OR_DELEGATION",
+      "status": "pass",
+      "detail": "No bill-and-hold clause in the customer file. No delegation covers the hold release.",
+      "source": "records/delegations/all.csv"
+    },
+    {
+      "code": "ENABLING_RIGHT",
+      "status": "pass",
+      "detail": "Regional Sales Manager may request a billing hold release.",
+      "source": "records/company/access-rights.csv"
+    },
+    {
+      "code": "REVERSED_IN_LEDGER",
+      "status": "warn",
+      "detail": "GJ-2026-0000316 reverses this Entry on 01/06/2026. The pair fits cut-off shifting, not an error correction.",
+      "source": "ledger GJ-2025-0041872"
+    },
+    {
+      "code": "DOCS_HELD",
+      "status": "pass",
+      "detail": "3 held Cortea documents for the cited entries.",
+      "source": "raw_data/pbc_cache/practice/"
+    },
+    {
+      "code": "ALREADY_CLAIMED",
+      "status": "pass",
+      "detail": "No standing claim names employee 577340.",
+      "source": "GET /api/practice/accuse"
+    }
+  ],
+  "draft_reasoning": "Dario F. Kestrell (Employee no 577340, Regional Sales Manager; records/company/staff-directory.csv) told AR clerk Laura Winwood on 2025-12-30 to \"invoice it in full today. Dispatch follows in January; I need it in the December numbers.\" (entry_correspondence-41872.html, document pbc-4f08fac2c1). dispatch_record-41872.csv (document pbc-bf597722f5) shows SO-77120 left the warehouse on 2026-01-09 and 2026-01-12, after invoice CI-58831 dated 2025-12-30. incentive_statement-577340.html (document pbc-a8aaffcc5d) shows his Q4 bonus of $36,000.00 depends on the invoices dated 12/29–12/31. Entry GJ-2025-0041872 booked $96,400.00 of revenue before dispatch."
+}

@@ -1,0 +1,79 @@
+{
+  "document_id": "pbc-c7f3a74fa3",
+  "entry_number": "GJ-2025-0033450",
+  "filename": "entry_change_history-33450.csv",
+  "content_type": "text/csv",
+  "sha256": "ea253b7e79c4a6bdd876245a880142e908aa4fc2c2af4031495de9b6ccf09c4d",
+  "view": {
+    "kind": "table",
+    "meta": [
+      [
+        "Document",
+        "Entry change history"
+      ],
+      [
+        "Entry number",
+        "GJ-2025-0033450"
+      ],
+      [
+        "Supplier",
+        "Vexford Security LLC (SUP-00418)"
+      ],
+      [
+        "Supplier onboarded by",
+        "Clara Merwell (640118) on 2019-02-11"
+      ]
+    ],
+    "columns": [
+      "Changed at",
+      "Changed by",
+      "Record",
+      "Field",
+      "Old value",
+      "New value"
+    ],
+    "rows": [
+      [
+        "2025-11-12 16:42",
+        "Callum E. Northwood (685615)",
+        "Supplier SUP-00418",
+        "Remittance account",
+        "ACCT-330918847720",
+        "ACCT-785719231206"
+      ],
+      [
+        "2025-11-12 16:44",
+        "Callum E. Northwood (685615)",
+        "Supplier SUP-00418",
+        "Bank notice on file",
+        "(none)",
+        "bank_notice-33450.pdf"
+      ],
+      [
+        "2025-11-14 09:07",
+        "Mei P. Hartson (612422)",
+        "Invoice IN846823",
+        "Status",
+        "Received",
+        "Approved for payment"
+      ],
+      [
+        "2025-11-14 09:08",
+        "Mei P. Hartson (612422)",
+        "Invoice IN846823",
+        "Duplicate check",
+        "Flag: PO-65428 already billed",
+        "Override: reissued invoice"
+      ],
+      [
+        "2025-11-17 11:30",
+        "System",
+        "Payment WT-118204",
+        "Beneficiary account",
+        "",
+        "ACCT-785719231206"
+      ]
+    ],
+    "truncated": false
+  }
+}

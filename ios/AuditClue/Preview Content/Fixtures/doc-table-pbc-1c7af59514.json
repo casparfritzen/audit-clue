@@ -1,0 +1,91 @@
+{
+  "document_id": "pbc-1c7af59514",
+  "entry_number": "GJ-2025-0012766",
+  "filename": "expense_claims_list-530284.csv",
+  "content_type": "text/csv",
+  "sha256": "7a72ed23b8b2c78f6f9fca19abe0f8fd75020bf3284204ef7fadbe2908a959e5",
+  "view": {
+    "kind": "table",
+    "meta": [
+      [
+        "Document",
+        "Expense claims list"
+      ],
+      [
+        "Employee",
+        "Leslie K. Dunman (530284)"
+      ],
+      [
+        "Period",
+        "2025-01-01 to 2025-12-31"
+      ]
+    ],
+    "columns": [
+      "Claim",
+      "Date",
+      "Category",
+      "Amount",
+      "Receipt",
+      "Approved by"
+    ],
+    "rows": [
+      [
+        "EC-19644",
+        "2025-02-14",
+        "Daily travel allowance",
+        "$485.00",
+        "None",
+        "Hollis T. Brenmoor"
+      ],
+      [
+        "EC-19902",
+        "2025-03-07",
+        "Hotel",
+        "$612.40",
+        "Attached",
+        "Hollis T. Brenmoor"
+      ],
+      [
+        "EC-20418",
+        "2025-04-11",
+        "Daily travel allowance",
+        "$498.00",
+        "None",
+        "Hollis T. Brenmoor"
+      ],
+      [
+        "EC-21377",
+        "2025-06-06",
+        "Daily travel allowance",
+        "$485.00",
+        "None",
+        "Hollis T. Brenmoor"
+      ],
+      [
+        "EC-22051",
+        "2025-07-18",
+        "Fuel",
+        "$88.15",
+        "Attached",
+        "Hollis T. Brenmoor"
+      ],
+      [
+        "EC-22960",
+        "2025-08-29",
+        "Daily travel allowance",
+        "$499.00",
+        "None",
+        "Hollis T. Brenmoor"
+      ],
+      [
+        "EC-24108",
+        "2025-10-17",
+        "Daily travel allowance",
+        "$472.00",
+        "None",
+        "Hollis T. Brenmoor"
+      ]
+    ],
+    "truncated": false
+  }
+}

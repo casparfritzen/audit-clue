@@ -1,0 +1,88 @@
+{
+  "document_id": "pbc-402333fbbd",
+  "entry_number": "GJ-2025-0033450",
+  "filename": "entry_correspondence-33450.html",
+  "content_type": "text/html",
+  "sha256": "0de7158254adf128579f9e1354ece4f1b5a710b2cdd61acc569a1a83b62e075d",
+  "view": {
+    "kind": "text",
+    "blocks": [
+      {
+        "type": "p",
+        "text": "Mail archive search — Entry GJ-2025-0033450 — 2 messages"
+      },
+      {
+        "type": "row",
+        "cells": [
+          "From",
+          "Callum E. Northwood (Person ID P-5615)"
+        ]
+      },
+      {
+        "type": "row",
+        "cells": [
+          "To",
+          "Mei P. Hartson (Person ID P-2422)"
+        ]
+      },
+      {
+        "type": "row",
+        "cells": [
+          "Sent",
+          "2025-11-13 17:58"
+        ]
+      },
+      {
+        "type": "row",
+        "cells": [
+          "Subject",
+          "Vexford reissued invoice — please pay this week"
+        ]
+      },
+      {
+        "type": "p",
+        "text": "Mei, Vexford changed banks and reissued their October invoice under a new number. Please process the reissued invoice IN846823 against PO-65428 today so they are paid before the weekend."
+      },
+      {
+        "type": "p",
+        "text": "The system will flag it as a duplicate of the old number. It is the same service, so override the check. I already sent the bank notice to supplier maintenance."
+      },
+      {
+        "type": "p",
+        "text": "Thanks, Callum"
+      },
+      {
+        "type": "row",
+        "cells": [
+          "From",
+          "Mei P. Hartson (Person ID P-2422)"
+        ]
+      },
+      {
+        "type": "row",
+        "cells": [
+          "To",
+          "Callum E. Northwood (Person ID P-5615)"
+        ]
+      },
+      {
+        "type": "row",
+        "cells": [
+          "Sent",
+          "2025-11-14 09:11"
+        ]
+      },
+      {
+        "type": "row",
+        "cells": [
+          "Subject",
+          "RE: Vexford reissued invoice — please pay this week"
+        ]
+      },
+      {
+        "type": "p",
+        "text": "Done. IN846823 is approved and goes out with Monday's wire run."
+      }
+    ]
+  }
+}

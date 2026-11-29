@@ -1,0 +1,37 @@
+{
+  "document_id": "pbc-44d6deaa8e",
+  "entry_number": "GJ-2025-0028114",
+  "filename": "goods_receipt-62203.csv",
+  "content_type": "text/csv",
+  "sha256": "78415d94d5c3f01090768b3591e80fd5b349d7206f5d60187ab89539af21d365",
+  "view": {
+    "kind": "table",
+    "meta": [
+      [
+        "Document",
+        "Goods / service receipt"
+      ],
+      [
+        "Purchase order",
+        "PO-62203"
+      ]
+    ],
+    "columns": [
+      "Receipt",
+      "Line",
+      "Description",
+      "Accepted by",
+      "Accepted on"
+    ],
+    "rows": [
+      [
+        "GR-90412",
+        "1",
+        "Predictive maintenance study — final report",
+        "Aisha A. Langwell (512960)",
+        "2025-06-20"
+      ]
+    ],
+    "truncated": false
+  }
+}

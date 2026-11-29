@@ -1,0 +1,224 @@
+{
+  "lead_id": "L-d53a90f8",
+  "title": "Expense claims just under the $500 second-approval threshold",
+  "typologies": [
+    "expense_threshold_structuring"
+  ],
+  "entity": {
+    "id": "530284",
+    "name": "Leslie K. Dunman",
+    "kind": "employee"
+  },
+  "ledger_actors": [
+    {
+      "person_id": "P-1344",
+      "employee_id": "671344",
+      "name": "Aisha Blackwick",
+      "title": "GL Accountant",
+      "department": "Finance",
+      "ledger_role": "preparer"
+    },
+    {
+      "person_id": "P-9306",
+      "employee_id": "519306",
+      "name": "Hollis T. Brenmoor",
+      "title": "Service Manager",
+      "department": "Service",
+      "ledger_role": "approver"
+    }
+  ],
+  "entry_count": 4,
+  "exposure_amount": 1954,
+  "held_entry_count": 1,
+  "state": "actor_named",
+  "named_actor": {
+    "person_id": "P-0284",
+    "employee_id": "530284",
+    "name": "Leslie K. Dunman",
+    "title": "Field Service Engineer",
+    "department": "Service"
+  },
+  "cleared_reason": null,
+  "signals": [
+    {
+      "code": "expense_threshold_structuring",
+      "summary": "5 of 7 claims in 2025 are whole-dollar amounts of $472–$499 with no receipt, just below the $500 threshold.",
+      "record_paths": [
+        "records/policy/POL-EXP.html",
+        "records/company/authority-matrix.csv"
+      ]
+    }
+  ],
+  "entries": [
+    {
+      "entry_number": "GJ-2025-0012766",
+      "posting_date": "04/11/2025",
+      "source": "Expense Claims",
+      "document_number": "EC-20418",
+      "memo": "Daily travel allowance — L. Dunman wk 15",
+      "amount": 498,
+      "preparer": "Aisha Blackwick",
+      "approver": "Hollis T. Brenmoor",
+      "diagnostic": true,
+      "pull": "held",
+      "document_ids": [
+        "pbc-87f7076a1f",
+        "pbc-1c7af59514",
+        "pbc-5518f980eb"
+      ]
+    },
+    {
+      "entry_number": "GJ-2025-0019954",
+      "posting_date": "06/06/2025",
+      "source": "Expense Claims",
+      "document_number": "EC-21377",
+      "memo": "Daily travel allowance — L. Dunman wk 23",
+      "amount": 485,
+      "preparer": "Aisha Blackwick",
+      "approver": "Hollis T. Brenmoor",
+      "diagnostic": false,
+      "pull": "not_pulled",
+      "document_ids": []
+    },
+    {
+      "entry_number": "GJ-2025-0027731",
+      "posting_date": "08/29/2025",
+      "source": "Expense Claims",
+      "document_number": "EC-22960",
+      "memo": "Daily travel allowance — L. Dunman wk 35",
+      "amount": 499,
+      "preparer": "Aisha Blackwick",
+      "approver": "Hollis T. Brenmoor",
+      "diagnostic": false,
+      "pull": "not_pulled",
+      "document_ids": []
+    },
+    {
+      "entry_number": "GJ-2025-0032288",
+      "posting_date": "10/17/2025",
+      "source": "Expense Claims",
+      "document_number": "EC-24108",
+      "memo": "Daily travel allowance — L. Dunman wk 42",
+      "amount": 472,
+      "preparer": "Aisha Blackwick",
+      "approver": "Hollis T. Brenmoor",
+      "diagnostic": false,
+      "pull": "not_pulled",
+      "document_ids": []
+    }
+  ],
+  "documents": [
+    {
+      "document_id": "pbc-87f7076a1f",
+      "entry_number": "GJ-2025-0012766",
+      "filename": "claim_form-EC-20418.html",
+      "content_type": "text/html",
+      "sha256": "5b49fdd046faadffbef9798e66c4a859d25609f4291bd79b8744e47acf41fd3d"
+    },
+    {
+      "document_id": "pbc-1c7af59514",
+      "entry_number": "GJ-2025-0012766",
+      "filename": "expense_claims_list-530284.csv",
+      "content_type": "text/csv",
+      "sha256": "7a72ed23b8b2c78f6f9fca19abe0f8fd75020bf3284204ef7fadbe2908a959e5"
+    },
+    {
+      "document_id": "pbc-5518f980eb",
+      "entry_number": "GJ-2025-0012766",
+      "filename": "entry_change_history-12766.csv",
+      "content_type": "text/csv",
+      "sha256": "df5f9e76cd1b75f5ae9d6efadbc01bf1c7f985ba852c2c2917e0dffea56efd1d"
+    }
+  ],
+  "reading": {
+    "model": "gemini-4-neon",
+    "prompt_version": "pbc-reading-v3",
+    "read_at": "2026-11-29T01:59:40.096Z",
+    "cached": true,
+    "named_actor": {
+      "person_id": "P-0284",
+      "employee_id": "530284",
+      "name": "Leslie K. Dunman",
+      "title": "Field Service Engineer",
+      "department": "Service"
+    },
+    "quotes": [
+      {
+        "document_id": "pbc-87f7076a1f",
+        "text": "Leslie K. Dunman (530284)",
+        "supports": "actor",
+        "verified": "text_match"
+      },
+      {
+        "document_id": "pbc-1c7af59514",
+        "text": "Daily travel allowance",
+        "supports": "scheme",
+        "verified": "text_match"
+      },
+      {
+        "document_id": "pbc-87f7076a1f",
+        "text": "allowance per travel policy; no receipt required",
+        "supports": "innocent",
+        "verified": "text_match"
+      }
+    ],
+    "checks": [
+      {
+        "code": "ACTOR_IN_DIRECTORY",
+        "status": "pass",
+        "detail": "Leslie K. Dunman resolves to 1 row: Employee no 530284, Field Service Engineer.",
+        "source": "records/company/staff-directory.csv"
+      },
+      {
+        "code": "ACTOR_IN_DOCUMENTS",
+        "status": "pass",
+        "detail": "Claimant on claim_form-EC-20418.html.",
+        "source": "claim_form-EC-20418.html"
+      },
+      {
+        "code": "ACTOR_NOT_ONLY_LEDGER",
+        "status": "pass",
+        "detail": "Dunman is the claimant, not the ledger Preparer.",
+        "source": "ledger GJ-2025-0012766"
+      },
+      {
+        "code": "DISCLOSURE",
+        "status": "pass",
+        "detail": "No supplier relationship. Disclosure does not apply.",
+        "source": "records/disclosures/all.csv"
+      },
+      {
+        "code": "POLICY_OR_DELEGATION",
+        "status": "fail",
+        "detail": "Category 'Daily travel allowance' is exempt under POL-EXP: a fixed per-diem needs no receipt and no second approval below $500. The claim form note reads \"allowance per travel policy; no receipt required\".",
+        "source": "records/policy/POL-EXP.html"
+      },
+      {
+        "code": "ENABLING_RIGHT",
+        "status": "pass",
+        "detail": "Every employee may file expense claims.",
+        "source": "records/company/access-rights.csv"
+      },
+      {
+        "code": "REVERSED_IN_LEDGER",
+        "status": "pass",
+        "detail": "No void or reversal pair exists for GJ-2025-0012766.",
+        "source": "ledger GJ-2025-0012766"
+      },
+      {
+        "code": "DOCS_HELD",
+        "status": "pass",
+        "detail": "3 held Cortea documents for GJ-2025-0012766.",
+        "source": "raw_data/pbc_cache/practice/"
+      },
+      {
+        "code": "ALREADY_CLAIMED",
+        "status": "unknown",
+        "detail": "Cortea did not answer at read time. Standing claims were not checked.",
+        "source": null
+      }
+    ],
+    "draft_reasoning": "Leslie K. Dunman (Employee no 530284, Field Service Engineer; records/company/staff-directory.csv) filed 5 claims of $472.00–$499.00 in 2025, each below the $500 second-approval threshold and without receipts (expense_claims_list-530284.csv, document pbc-1c7af59514). Check POLICY_OR_DELEGATION failed: claim_form-EC-20418.html (document pbc-87f7076a1f) states \"allowance per travel policy; no receipt required\" and records/policy/POL-EXP.html exempts the daily travel allowance. Entry GJ-2025-0012766 is $498.00."
+  },
+  "claims": []
+}

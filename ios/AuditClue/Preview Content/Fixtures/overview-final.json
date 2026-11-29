@@ -1,0 +1,11 @@
+{
+  "dataset": "final",
+  "ledger_rows": 1000000,
+  "unique_entries": 418000,
+  "usage": {
+    "metered_units": 0
+  },
+  "usage_fetched_at": "2026-11-29T03:51:40.767Z",
+  "claims": [],
+  "claims_fetched_at": "2026-11-29T03:51:40.767Z"
+}

@@ -1,0 +1,22 @@
+{
+  "engine": {
+    "name": "clickhouse",
+    "location": "local",
+    "scan_seconds": 0.7
+  },
+  "gemini": {
+    "model": "gemini-4-neon",
+    "reachable": true
+  },
+  "cortea": {
+    "token_expires_at": "2026-11-29T09:51:40.096Z"
+  },
+  "locks": {
+    "final_pbc": true,
+    "final_accuse": false
+  },
+  "datasets": [
+    "practice",
+    "final"
+  ]
+}

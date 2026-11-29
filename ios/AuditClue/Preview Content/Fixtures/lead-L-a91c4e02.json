@@ -1,0 +1,243 @@
+{
+  "lead_id": "L-a91c4e02",
+  "title": "Duplicate invoice re-paid to an altered remittance account",
+  "typologies": [
+    "duplicate_double_paid_invoice"
+  ],
+  "entity": {
+    "id": "SUP-00418",
+    "name": "Vexford Security LLC",
+    "kind": "supplier"
+  },
+  "ledger_actors": [
+    {
+      "person_id": "P-2422",
+      "employee_id": "612422",
+      "name": "Mei P. Hartson",
+      "title": "AP Specialist",
+      "department": "Finance",
+      "ledger_role": "preparer"
+    },
+    {
+      "person_id": "P-0118",
+      "employee_id": "640118",
+      "name": "Clara Merwell",
+      "title": "AP Supervisor",
+      "department": "Finance",
+      "ledger_role": "approver"
+    }
+  ],
+  "entry_count": 3,
+  "exposure_amount": 31014.83,
+  "held_entry_count": 1,
+  "state": "actor_named",
+  "named_actor": {
+    "person_id": "P-5615",
+    "employee_id": "685615",
+    "name": "Callum E. Northwood",
+    "title": "Production Dept Manager",
+    "department": "Production"
+  },
+  "cleared_reason": null,
+  "signals": [
+    {
+      "code": "duplicate_double_paid_invoice",
+      "summary": "Invoices IN846283 and IN846823 bill PO-65428 for $31,014.83 each within 24 days. The numbers differ by one swapped digit pair.",
+      "record_paths": [
+        "records/company/supplier-list.csv"
+      ]
+    },
+    {
+      "code": "no_disclosure_on_file",
+      "summary": "No disclosure links an employee to SUP-00418 on or before 11/14/2025.",
+      "record_paths": [
+        "records/disclosures/all.csv"
+      ]
+    }
+  ],
+  "entries": [
+    {
+      "entry_number": "GJ-2025-0033450",
+      "posting_date": "11/14/2025",
+      "source": "Accounts Payable",
+      "document_number": "IN846823",
+      "memo": "Vexford Security LLC — reissued invoice, PO-65428",
+      "amount": 31014.83,
+      "preparer": "Mei P. Hartson",
+      "approver": "Clara Merwell",
+      "diagnostic": true,
+      "pull": "held",
+      "document_ids": [
+        "pbc-c7f3a74fa3",
+        "pbc-402333fbbd",
+        "pbc-c8e2987221",
+        "pbc-c8897d920c"
+      ]
+    },
+    {
+      "entry_number": "GJ-2025-0031877",
+      "posting_date": "10/21/2025",
+      "source": "Accounts Payable",
+      "document_number": "IN846283",
+      "memo": "Vexford Security LLC — site security Oct, PO-65428",
+      "amount": 31014.83,
+      "preparer": "Mei P. Hartson",
+      "approver": "Clara Merwell",
+      "diagnostic": false,
+      "pull": "not_pulled",
+      "document_ids": []
+    },
+    {
+      "entry_number": "GJ-2025-0033519",
+      "posting_date": "11/17/2025",
+      "source": "Cash Disbursements",
+      "document_number": "WT-118204",
+      "memo": "Wire payment Vexford Security LLC IN846823",
+      "amount": 31014.83,
+      "preparer": "Mei P. Hartson",
+      "approver": "Clara Merwell",
+      "diagnostic": false,
+      "pull": "not_pulled",
+      "document_ids": []
+    }
+  ],
+  "documents": [
+    {
+      "document_id": "pbc-c7f3a74fa3",
+      "entry_number": "GJ-2025-0033450",
+      "filename": "entry_change_history-33450.csv",
+      "content_type": "text/csv",
+      "sha256": "ea253b7e79c4a6bdd876245a880142e908aa4fc2c2af4031495de9b6ccf09c4d"
+    },
+    {
+      "document_id": "pbc-402333fbbd",
+      "entry_number": "GJ-2025-0033450",
+      "filename": "entry_correspondence-33450.html",
+      "content_type": "text/html",
+      "sha256": "0de7158254adf128579f9e1354ece4f1b5a710b2cdd61acc569a1a83b62e075d"
+    },
+    {
+      "document_id": "pbc-c8e2987221",
+      "entry_number": "GJ-2025-0033450",
+      "filename": "account_holder-ACCT-785719231206.html",
+      "content_type": "text/html",
+      "sha256": "ab249243da86babed8f78804a76206f101de80a39dc856029a499a4ca0f12a2d"
+    },
+    {
+      "document_id": "pbc-c8897d920c",
+      "entry_number": "GJ-2025-0033450",
+      "filename": "bank_notice-33450.pdf",
+      "content_type": "application/pdf",
+      "sha256": "8af24263b76f64b673308fa06809ef850bc3744fa7a021ceb8758a5c8d3e7bad"
+    }
+  ],
+  "reading": {
+    "model": "gemini-4-neon",
+    "prompt_version": "pbc-reading-v3",
+    "read_at": "2026-11-29T03:10:40.095Z",
+    "cached": true,
+    "named_actor": {
+      "person_id": "P-5615",
+      "employee_id": "685615",
+      "name": "Callum E. Northwood",
+      "title": "Production Dept Manager",
+      "department": "Production"
+    },
+    "quotes": [
+      {
+        "document_id": "pbc-c7f3a74fa3",
+        "text": "Callum E. Northwood (685615)",
+        "supports": "actor",
+        "verified": "text_match"
+      },
+      {
+        "document_id": "pbc-402333fbbd",
+        "text": "Please process the reissued invoice IN846823 against PO-65428 today",
+        "supports": "actor",
+        "verified": "text_match"
+      },
+      {
+        "document_id": "pbc-c8897d920c",
+        "text": "Submitted by: C. Northwood, Production",
+        "supports": "actor",
+        "verified": "model_read_image"
+      },
+      {
+        "document_id": "pbc-c8e2987221",
+        "text": "Maria A. Weswell",
+        "supports": "scheme",
+        "verified": "text_match"
+      },
+      {
+        "document_id": "pbc-c8897d920c",
+        "text": "Please update our remittance account to ACCT-785719231206 effective immediately.",
+        "supports": "scheme",
+        "verified": "text_match"
+      },
+      {
+        "document_id": "pbc-402333fbbd",
+        "text": "approved by the CFO as a one-off exception",
+        "supports": "innocent",
+        "verified": "not_found"
+      }
+    ],
+    "checks": [
+      {
+        "code": "ACTOR_IN_DIRECTORY",
+        "status": "pass",
+        "detail": "Callum E. Northwood resolves to 1 row: Employee no 685615, Production Dept Manager.",
+        "source": "records/company/staff-directory.csv"
+      },
+      {
+        "code": "ACTOR_IN_DOCUMENTS",
+        "status": "pass",
+        "detail": "Change-history actor on the remittance account and email author who asked AP to pay IN846823.",
+        "source": "entry_change_history-33450.csv"
+      },
+      {
+        "code": "ACTOR_NOT_ONLY_LEDGER",
+        "status": "pass",
+        "detail": "Ledger Preparer is Mei P. Hartson (612422). Northwood appears in held documents only.",
+        "source": "ledger GJ-2025-0033450"
+      },
+      {
+        "code": "DISCLOSURE",
+        "status": "pass",
+        "detail": "No disclosure by Northwood for SUP-00418 was filed on or before 11/14/2025.",
+        "source": "records/disclosures/all.csv"
+      },
+      {
+        "code": "POLICY_OR_DELEGATION",
+        "status": "pass",
+        "detail": "No delegation to Northwood covers supplier bank changes on 11/12/2025. No policy exemption applies.",
+        "source": "records/delegations/all.csv"
+      },
+      {
+        "code": "ENABLING_RIGHT",
+        "status": "warn",
+        "detail": "Production Dept Manager holds no supplier-master right. The change entered through a submitted bank notice.",
+        "source": "records/company/access-rights.csv"
+      },
+      {
+        "code": "REVERSED_IN_LEDGER",
+        "status": "pass",
+        "detail": "No void or reversal pair exists for GJ-2025-0033450.",
+        "source": "ledger GJ-2025-0033450"
+      },
+      {
+        "code": "DOCS_HELD",
+        "status": "pass",
+        "detail": "4 held Cortea documents for GJ-2025-0033450.",
+        "source": "raw_data/pbc_cache/practice/"
+      },
+      {
+        "code": "ALREADY_CLAIMED",
+        "status": "pass",
+        "detail": "No standing claim names employee 685615.",
+        "source": "GET /api/practice/accuse"
+      }
+    ],
+    "draft_reasoning": "Callum E. Northwood (Employee no 685615, Production Dept Manager; records/company/staff-directory.csv) changed the remittance account of Vexford Security LLC (SUP-00418) from ACCT-330918847720 to ACCT-785719231206 on 2025-11-12 (entry_change_history-33450.csv, document pbc-c7f3a74fa3: \"Callum E. Northwood (685615)\"). account_holder-ACCT-785719231206.html (document pbc-c8e2987221) names the account holder as \"Maria A. Weswell\", an individual, not the supplier. entry_correspondence-33450.html (document pbc-402333fbbd) shows Northwood wrote to AP specialist Mei P. Hartson: \"Please process the reissued invoice IN846823 against PO-65428 today\". Entry GJ-2025-0033450 paid $31,014.83 for IN846823 against PO-65428, which invoice IN846283 had already billed. No disclosure (records/disclosures/all.csv) or delegation (records/delegations/all.csv) covers the change. Ledger Preparer Mei P. Hartson (612422) acted on Northwood's instruction."
+  },
+  "claims": []
+}

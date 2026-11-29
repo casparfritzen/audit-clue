@@ -1,0 +1,79 @@
+{
+  "document_id": "pbc-87f7076a1f",
+  "entry_number": "GJ-2025-0012766",
+  "filename": "claim_form-EC-20418.html",
+  "content_type": "text/html",
+  "sha256": "5b49fdd046faadffbef9798e66c4a859d25609f4291bd79b8744e47acf41fd3d",
+  "view": {
+    "kind": "text",
+    "blocks": [
+      {
+        "type": "p",
+        "text": "Expense claim form"
+      },
+      {
+        "type": "row",
+        "cells": [
+          "Claim",
+          "EC-20418"
+        ]
+      },
+      {
+        "type": "row",
+        "cells": [
+          "Claimant",
+          "Leslie K. Dunman (530284)"
+        ]
+      },
+      {
+        "type": "row",
+        "cells": [
+          "Category",
+          "Daily travel allowance"
+        ]
+      },
+      {
+        "type": "row",
+        "cells": [
+          "Period",
+          "2025-04-07 to 2025-04-11"
+        ]
+      },
+      {
+        "type": "row",
+        "cells": [
+          "Amount",
+          "$498.00"
+        ]
+      },
+      {
+        "type": "row",
+        "cells": [
+          "Receipts attached",
+          "None"
+        ]
+      },
+      {
+        "type": "row",
+        "cells": [
+          "Note",
+          "allowance per travel policy; no receipt required"
+        ]
+      },
+      {
+        "type": "row",
+        "cells": [
+          "Approved by",
+          "Hollis T. Brenmoor, Service Manager"
+        ]
+      },
+      {
+        "type": "row",
+        "cells": [
+          "Reimbursement account",
+          "Payroll account on file"
+        ]
+      }
+    ]
+  }
+}

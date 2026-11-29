@@ -1,0 +1,40 @@
+{
+  "claims": [
+    {
+      "accusation_id": "acc_5d20e7b1",
+      "name": "Kenji D. Oakley",
+      "employee_id": "541077",
+      "transaction_ids": [
+        "GJ-2025-0014418",
+        "GJ-2025-0017302",
+        "GJ-2025-0021156"
+      ],
+      "document_ids": [
+        "pbc-e5b867a76f"
+      ],
+      "status": "wrong",
+      "submitted_at": "2026-11-29T00:41:40.096Z",
+      "entries_matched": 0,
+      "entries_cited": 3
+    },
+    {
+      "accusation_id": "acc_bc6073f9",
+      "name": "Callum E. Northwood",
+      "employee_id": "685615",
+      "transaction_ids": [
+        "GJ-2025-0033450"
+      ],
+      "document_ids": [
+        "pbc-c7f3a74fa3",
+        "pbc-402333fbbd",
+        "pbc-c8e2987221",
+        "pbc-c8897d920c"
+      ],
+      "status": "correct",
+      "submitted_at": "2026-11-29T03:51:54.659Z",
+      "entries_matched": 1,
+      "entries_cited": 1
+    }
+  ],
+  "fetched_at": "2026-11-29T03:51:54.882Z"
+}

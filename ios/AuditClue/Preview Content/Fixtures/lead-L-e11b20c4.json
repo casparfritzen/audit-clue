@@ -1,0 +1,90 @@
+{
+  "lead_id": "L-e11b20c4",
+  "title": "Supplier payments approved by a manager with a family interest",
+  "typologies": [
+    "related_party_supplier"
+  ],
+  "entity": {
+    "id": "SUP-00562",
+    "name": "Halden Tool & Die Co",
+    "kind": "supplier"
+  },
+  "ledger_actors": [
+    {
+      "person_id": "P-3871",
+      "employee_id": "623871",
+      "name": "Kofi Mercombe",
+      "title": "AP Clerk",
+      "department": "Finance",
+      "ledger_role": "preparer"
+    },
+    {
+      "person_id": "P-8455",
+      "employee_id": "608455",
+      "name": "Cyrus Halworth",
+      "title": "Finance Manager",
+      "department": "Finance",
+      "ledger_role": "approver"
+    }
+  ],
+  "entry_count": 3,
+  "exposure_amount": 27930,
+  "held_entry_count": 0,
+  "state": "lookalike",
+  "named_actor": null,
+  "cleared_reason": "records/disclosures/all.csv: Cyrus Halworth filed a disclosure for Halden Tool & Die Co (SUP-00562) on 02/03/2025, nature \"brother-in-law is owner\". Filed on <= posting_date for all 3 entries (earliest 03/18/2025).",
+  "signals": [
+    {
+      "code": "related_party_supplier",
+      "summary": "The approver shares a home address with the owner of SUP-00562.",
+      "record_paths": [
+        "records/disclosures/all.csv",
+        "records/company/supplier-list.csv"
+      ]
+    }
+  ],
+  "entries": [
+    {
+      "entry_number": "GJ-2025-0009114",
+      "posting_date": "03/18/2025",
+      "source": "Accounts Payable",
+      "document_number": "HT-4410",
+      "memo": "Halden Tool & Die Co — die set repair",
+      "amount": 9480,
+      "preparer": "Kofi Mercombe",
+      "approver": "Cyrus Halworth",
+      "diagnostic": true,
+      "pull": "not_pulled",
+      "document_ids": []
+    },
+    {
+      "entry_number": "GJ-2025-0018873",
+      "posting_date": "05/29/2025",
+      "source": "Accounts Payable",
+      "document_number": "HT-4502",
+      "memo": "Halden Tool & Die Co — punch tooling",
+      "amount": 11200,
+      "preparer": "Kofi Mercombe",
+      "approver": "Cyrus Halworth",
+      "diagnostic": false,
+      "pull": "not_pulled",
+      "document_ids": []
+    },
+    {
+      "entry_number": "GJ-2025-0030045",
+      "posting_date": "09/23/2025",
+      "source": "Accounts Payable",
+      "document_number": "HT-4638",
+      "memo": "Halden Tool & Die Co — die set repair",
+      "amount": 7250,
+      "preparer": "Kofi Mercombe",
+      "approver": "Cyrus Halworth",
+      "diagnostic": false,
+      "pull": "not_pulled",
+      "document_ids": []
+    }
+  ],
+  "documents": [],
+  "reading": null,
+  "claims": []
+}

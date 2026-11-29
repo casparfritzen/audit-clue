@@ -1,0 +1,235 @@
+# Audit Clue Workbench
+
+Audit Clue Workbench is a forensic accounting investigation system built for the Cortea track at Big Berlin Hack 2026. It runs deterministic anomaly detectors and corporate-record reconcilers across general ledgers at zero metered document cost, pulls individual entry bundles from the Cortea API through an idempotent disk cache, evaluates evidence using Google Gemini (`google-genai`) paired with deterministic gating rules, and exposes results through a FastAPI backend, React workbench and native SwiftUI workbench. It also includes an offline accusation replay harness and a standalone synthetic case gym (`LocalCorteaAPI` + four case generators) for precision, recall, and unit-cost evaluation without spending live Cortea quota.
+
+---
+
+## Clean-Clone Quick Start
+
+Run every command below from the repository root. (In the private team workspace the app lives in `app/audit-clue/`; in the public repository it is the root.)
+
+### 1. Create a Python Virtual Environment
+
+Requires Python 3.12+.
+
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install --upgrade pip
+.venv/bin/pip install -r requirements.txt
+```
+
+For running tests (`pytest`), install development dependencies too:
+
+```bash
+.venv/bin/pip install -r requirements-dev.txt
+```
+
+Or with `uv`:
+
+```bash
+uv venv --python 3.12 .venv
+uv pip install --python .venv/bin/python -r requirements-dev.txt
+```
+
+### 2. Install and Build the Frontend
+
+Requires Node.js (20+) and `pnpm`.
+
+```bash
+(cd frontend && pnpm install --frozen-lockfile && pnpm run build)
+```
+
+### 3. Configure Environment Variables
+
+```bash
+cp .env.example .env
+```
+
+Edit `.env` locally with your own credentials (never commit `.env`). See [Environment Variables](#environment-variables) below.
+
+---
+
+## Getting Data (Organizer Download or Standalone Synthetic Sample)
+
+Private organizer datasets (`raw_data/practice/`, `raw_data/final/`) and cached PBC files (`raw_data/pbc_cache/`) are excluded from the public repository export.
+
+### Option A: Official Practice / Final Datasets
+
+1. Download the organizer Practice dataset (or Final dataset when released) from **https://audit-clue.exe.xyz/datasets** (or via the Cortea portal after authenticating with your team token).
+2. Unpack `ledger.csv.gz` and `records/` into:
+   - `raw_data/practice/`
+   - `raw_data/final/` (for Final evaluation)
+
+### Option B: Standalone Synthetic Case (No Private Data Required)
+
+On a clean clone, use the first generator to populate the Practice slot that the backend reads. Use an empty destination to preserve any existing dataset. Both generators create a full synthetic dataset (`ledger.csv.gz`, `records/`, ground-truth `truth.json`, and local PBC bundles) with **zero private organizer data**:
+
+```bash
+# Primary gym generator (~39k rows at --scale 1; ~300k at --scale 10)
+PYTHONPATH=. .venv/bin/python -m forensics.gym.generate_case --seed 101 --out raw_data/practice --scale 1
+
+# Alternative bottom-up patterns generator (15 fraud families, 13 look-alikes)
+PYTHONPATH=. .venv/bin/python -m forensics.gym.generators.patterns.generate --seed 101 --out raw_data/sample_patterns --scale 1
+```
+
+**Generator data requirements (honest breakdown):**
+- `forensics.gym.generate_case`: Standalone (zero private files required).
+- `forensics.gym.generators.patterns.generate`: Standalone (zero private files required).
+- `forensics.gym.generators.inject.generate`: Requires `raw_data/practice/` (renames and injects into the real Practice background ledger).
+- `forensics.gym.generators.adversary.generate`: Requires `raw_data/practice/` schema headers (`records_dir` defaults to Practice unless `--records-dir` is supplied).
+
+---
+
+## How to Run
+
+### Zero-PBC Forensic Scan
+
+Run the deterministic ledger scanner and reconcilers on either the standalone synthetic case or `practice`:
+
+```bash
+# Scan the generated Practice slot or the official Practice download
+PYTHONPATH=. .venv/bin/python -m forensics.run_scan --dataset practice
+```
+
+Output is written to `raw_data/<dataset>_leads.json`.
+
+### Practice Document Loop & Offline Accusation Gate Replay
+
+For organizer Practice data only. Requires `raw_data/practice/`, `CORTEA_API_TOKEN`, and `GEMINI_API_KEY` for live Practice pulls, or runs offline against existing disk caches:
+
+```bash
+# Dry-run on top 3 Practice leads (pulls PBC docs if not cached, evaluates with Gemini, does not accuse)
+PYTHONPATH=. .venv/bin/python -m pbc_ai.practice_loop --max-leads 3 --dry-run
+
+# Offline before/after gate replay over already-cached Practice leads (0 HTTP calls, 0 units)
+PYTHONPATH=. .venv/bin/python -m pbc_ai.replay_eval --compare
+```
+
+### Synthetic Evaluation Gym (End-to-End Against `LocalCorteaAPI`)
+
+Runs `forensics.run_scan` + `pbc_ai.practice_loop` against the in-process `LocalCorteaAPI` mock transport (requires `GEMINI_API_KEY` unless cached verdicts are reused):
+
+```bash
+PYTHONPATH=. .venv/bin/python -m forensics.gym.run_eval --seeds 101,102,103 --pipeline practice_loop
+```
+
+Hold-out seeds (`901`–`905`) are blocked from per-case output unless `--final-check` is passed.
+
+### Start Backend API & Frontend Workbench
+
+```bash
+# Terminal 1: FastAPI backend on http://127.0.0.1:8000
+PYTHONPATH=. .venv/bin/uvicorn backend.main:app --host 127.0.0.1 --port 8000
+
+# Terminal 2: React Vite frontend on http://localhost:5173 (proxies /api to :8000)
+cd frontend
+pnpm run dev
+```
+
+Set `AUDIT_CLUE_ENABLE_API_DOCS=true` before starting the backend to enable `http://127.0.0.1:8000/api/docs`. To explore the workbench without a backend, run `VITE_MOCK=1 pnpm run dev` from `frontend/`.
+
+### ClickHouse Cloud Ingest, Pipeline Store & Scheme Mining (Optional Cloud Backend)
+
+When `CLICKHOUSE_HOST`, `CLICKHOUSE_USER`, and `CLICKHOUSE_PASSWORD` are configured in `.env`:
+
+```bash
+PYTHONPATH=. .venv/bin/python evals/clickhouse_ingest.py --dataset practice
+PYTHONPATH=. .venv/bin/python -m forensics.store.schema
+PYTHONPATH=. .venv/bin/python evals/scheme_miner.py --dataset practice
+PYTHONPATH=. .venv/bin/python evals/stage_a_bench.py --dataset gym-inject-101
+PYTHONPATH=. .venv/bin/python -m forensics.store.queries hillclimb
+```
+
+The free detector scan uses embedded DuckDB. The cloud miner and experiment store require ClickHouse. Interactive entry drill-down falls back to the local ledger when ClickHouse is unavailable.
+
+### Test Suite & Security Pre-Flight
+
+The full regression commands below assume the official Practice files. Some backend tests assert exact organizer row counts, identifiers and amounts. With generated data, use the scanner and the strict preflight as local smoke tests.
+
+```bash
+# Core detectors, reconcilers, ClickHouse store (unit), PBC client/gate/2FA, and FastAPI backend tests
+PYTHONPATH=. .venv/bin/python -m pytest forensics/test_detectors.py forensics/tests forensics/store/tests pbc_ai/tests backend/test_api.py -q
+
+# Synthetic gym & all three generator test suites
+PYTHONPATH=. .venv/bin/python -m pytest forensics/gym/tests forensics/gym/generators/inject/tests forensics/gym/generators/adversary/tests forensics/gym/generators/patterns/tests -q
+
+# Secret-leak, frontend source, and production bundle checks (build frontend/dist first)
+.venv/bin/python evals/security_preflight.py --strict-v2 --check-dist
+```
+
+---
+
+## Environment Variables
+
+Copy `.env.example` to `.env` and set values locally. Never commit `.env` files.
+
+| Variable | Purpose | Required For | Default |
+|---|---|---|---|
+| `CORTEA_API_TOKEN` | Bearer token for `https://audit-clue.exe.xyz` | Live PBC pulls & accusations | empty |
+| `GEMINI_API_KEY` | Google AI / Tier 3 API key for `google-genai` | Live Gemini document reading | empty |
+| `CLICKHOUSE_HOST` | ClickHouse Cloud (or Docker) hostname | Remote/Cloud ClickHouse SQL | empty (uses DuckDB) |
+| `CLICKHOUSE_PORT` | ClickHouse HTTP(S) interface port | ClickHouse connection | `8443` |
+| `CLICKHOUSE_USER` | ClickHouse username | ClickHouse connection | `default` |
+| `CLICKHOUSE_PASSWORD` | ClickHouse password | ClickHouse connection | empty |
+| `CLICKHOUSE_DATABASE` | Target ClickHouse database name | ClickHouse ingest & queries | `audit_clue` in template |
+| `CLICKHOUSE_SECURE` | Set `false` for unencrypted local HTTP `:8123` | Local Docker ClickHouse | `true` |
+| `VONAGE_API_KEY` | Vonage Verify v2 API key | Live SMS OTP on accusation sign-off | empty (sandbox OTP) |
+| `VONAGE_API_SECRET` | Vonage Verify v2 API secret | Live SMS OTP on accusation sign-off | empty (sandbox OTP) |
+| `VONAGE_BRAND_NAME` | SMS sender label in Verify v2 payload | Live Vonage SMS | `AuditClue` |
+| `VONAGE_TO_NUMBER` | Default recipient phone number for Verify v2 | Live Vonage SMS | empty |
+| `ALLOW_MAIN_CASE_PBC` | Safety lock enabling live Final PBC calls | Final dataset PBC requests | `false` |
+| `ALLOW_SUBMIT_ACCUSATION` | Safety lock enabling live Final accusations | Final dataset accusations | `false` |
+| `MAX_GEMINI_CALLS` | Legacy optional cap documented in `.env.example` | Reference | `0` |
+| `PRACTICE_MAX_PBC_REQUESTS`, `PRACTICE_MAX_GEMINI_CALLS` | Practice investigator budgets | Practice loop | 150 pulls, 400 calls maximum |
+| `OPERATOR_PASSPHRASE` | First factor checked by the backend | Workbench sign-off, including sandbox | empty (sign-off refused) |
+| `READING_LIVE_GEMINI` | Permit live workbench reading with a configured key | New model readings | `true` |
+| `AUDIT_CLUE_ENABLE_API_DOCS` | Serve interactive FastAPI documentation | Local API exploration | `false` |
+| `AUDIT_CLUE_ENV_PATH`, `GEMINI_API_KEY_FILE` | Alternate dotenv or key file | Optional local configuration | empty |
+| `AUDIT_CLUE_PRACTICE_DIR`, `AUDIT_CLUE_PBC_CACHE_DIR` | Override data and document cache locations | Worktrees | empty |
+| `AUDIT_CLUE_DOCPARSE_ACTORS` | Use typed document facts for actor checks | Optional gate configuration | unset |
+| `AUDIT_CLUE_STAGE_A`, `AUDIT_CLUE_STAGE_A_TIMEOUT_SECONDS` | Enable and bound the ClickHouse Stage A scan | Final driver | unset |
+
+## Google Gemini models used
+
+| Reader | Model routing | Result |
+|---|---|---|
+| Workbench, `backend/reading.py` and `evals/reading_eval.py` | `gemini-4-neon`, then `gemini-4-hydrogen` | Validates structured quotes and runs nine checks. If live reading fails, the API reports that failure. |
+| Practice and Final CLI investigators | `gemini-4-neon`, `gemini-4-hydrogen`, then `gemini-3.8-flash` | Retries transient failures with backoff and supports a deterministic fallback. |
+
+## Partner technologies
+
+| Partner | Where it runs | What it contributes |
+|---|---|---|
+| Cortea | `pbc_ai/cortea_client.py` | Rate-limited, idempotent single-entry document requests, cached evidence and accusation receipts. |
+| Google DeepMind | `google-genai` in the readers above | Structured evidence extraction. Workbench JSONL audit records include requested and actual model, prompt version, latency and quote count. |
+| ClickHouse Cloud | `forensics/store/`, `evals/scheme_miner.py`, `backend/ledger.py` | Stores experiments, mines scheme candidates and serves entry drill-down. |
+| Vonage Verify v2 | `backend/accuse.py`, `pbc_ai/vonage_guard.py` | Challenges the enrolled phone after the operator enters the passphrase. In sandbox mode the code is printed only on server stderr. |
+| Aikido Security | Repository security scanning and `evals/security_preflight.py` | The local preflight checks credential signatures, unsafe rendering and retired UI behavior ahead of the external scan. |
+
+## Native iPhone and iPad workbench
+
+The SwiftUI client uses the same FastAPI contract as the v7 React workbench. On iPad, an investigator can keep the queue, case and exhibit in view together. On iPhone the same investigation opens as a navigation stack. Team Google sign-in gates the app. The first capture uses the local Practice backend. The second uses simulator fixtures to show document checks. [Build instructions and simulator gallery](ios/README.md)
+
+![iPad queue alongside a selected Practice case and its ledger entries](ios/screenshots/ipad-live-01-queue-case-entries.png)
+
+![iPhone reading panel showing the nine evidence checks on fixture documents](ios/screenshots/iphone-mock-03-reading-nine-checks.png)
+
+## From a lead to a signed claim
+
+The modular FastAPI backend separates leads, ledger lookup, held documents, PBC retrieval, document views, readings and sign-off. The React 19 client uses TypeScript, Vite and Tailwind CSS. Its `SchemeQueue`, `CaseStage` and `DocumentViewer` keep the selected lead tied to the cited exhibit. `ReadingPanel` shows the evidence checks and `SignOffModal` handles confirmation. [Wire contract](CONTRACT.md)
+
+`pbc_ai/docparse/` implements typed parsers for 33 Cortea document types. The backend exposes escaped text, tables and server-rendered PDF pages via `pypdfium2`. The CLI driver `pbc_ai/final_run.py` coordinates scanning, budgeted requests, shortlists and approved submissions. `pbc_ai/final_recovery.py` supports recovery after an interrupted operation. [Document formats](docs/DOC_TYPES.md)
+
+The optional Appeal Court reviews clearances and allowed claims and defaults off. The per-person authority screen checks staff permissions against transactions. [Appeal rules](docs/APPEAL.md) and [authority screen](docs/PERSON_SCREEN.md)
+
+## Measured results and limitations
+
+| Evaluation | Outcome | Scope |
+|---|---|---|
+| Practice Run 1 | 1/6 culprits, 3 wrong | First live run, before the accusation gate. The completed Practice investigation eventually found 6/6 with 8 wrong accusations cumulatively. |
+| Cold Practice verifier | 6/6 culprits, 0/8 known look-alikes flagged | Cold replay reads held Practice documents and requests fresh model verdicts against known labels. Historical live filings remain in the cumulative total. |
+| Full synthetic gym safety gate | 35/78 proven, 0 wrong, 385 units | Nine tuning cases. The gate left 43 planted culprits unproven. |
+| Blind million-row rehearsals | Case 2 found 19/20, 0 wrong, 45 units. Case 4 found 20/20, 0 wrong, 43 units. | Session-reported grader results for the investigator-led method on synthetic companies. |
+| Regression suite | 279 passing tests | Recorded at revision `d67e021` with the team’s test data available. |
+
+The public export omits organizer records and held evidence. Generated data exercises the scanner locally. Live Practice grading, SMS delivery and cloud services require their respective credentials.

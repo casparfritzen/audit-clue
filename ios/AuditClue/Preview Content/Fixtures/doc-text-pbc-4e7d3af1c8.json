@@ -1,0 +1,92 @@
+{
+  "document_id": "pbc-4e7d3af1c8",
+  "entry_number": "GJ-2025-0028114",
+  "filename": "registry_extract-REG-19685340.html",
+  "content_type": "text/html",
+  "sha256": "98870e07ff00536377d7481157ef7d45427bc8a7e37847db1259f8911ba78c15",
+  "view": {
+    "kind": "text",
+    "blocks": [
+      {
+        "type": "p",
+        "text": "Company registry extract"
+      },
+      {
+        "type": "row",
+        "cells": [
+          "Registration number",
+          "REG-19685340"
+        ]
+      },
+      {
+        "type": "row",
+        "cells": [
+          "Company",
+          "Quorport Consulting Inc"
+        ]
+      },
+      {
+        "type": "row",
+        "cells": [
+          "Incorporated on",
+          "2016-03-08"
+        ]
+      },
+      {
+        "type": "row",
+        "cells": [
+          "Status",
+          "Active"
+        ]
+      },
+      {
+        "type": "p",
+        "text": "Shareholders"
+      },
+      {
+        "type": "row",
+        "cells": [
+          "Name",
+          "Holding",
+          "Since"
+        ]
+      },
+      {
+        "type": "row",
+        "cells": [
+          "Omar V. Aldson",
+          "50%",
+          "2016-03-08"
+        ]
+      },
+      {
+        "type": "row",
+        "cells": [
+          "Renata J. Quorport",
+          "50%",
+          "2016-03-08"
+        ]
+      },
+      {
+        "type": "p",
+        "text": "Directors"
+      },
+      {
+        "type": "row",
+        "cells": [
+          "Name",
+          "Role",
+          "Since"
+        ]
+      },
+      {
+        "type": "row",
+        "cells": [
+          "Renata J. Quorport",
+          "Director",
+          "2016-03-08"
+        ]
+      }
+    ]
+  }
+}

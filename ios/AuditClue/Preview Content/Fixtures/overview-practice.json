@@ -1,0 +1,29 @@
+{
+  "dataset": "practice",
+  "ledger_rows": 107930,
+  "unique_entries": 45165,
+  "usage": {
+    "metered_units": 22
+  },
+  "usage_fetched_at": "2026-11-29T03:51:40.542Z",
+  "claims": [
+    {
+      "accusation_id": "acc_5d20e7b1",
+      "name": "Kenji D. Oakley",
+      "employee_id": "541077",
+      "transaction_ids": [
+        "GJ-2025-0014418",
+        "GJ-2025-0017302",
+        "GJ-2025-0021156"
+      ],
+      "document_ids": [
+        "pbc-e5b867a76f"
+      ],
+      "status": "wrong",
+      "submitted_at": "2026-11-29T00:41:40.096Z",
+      "entries_matched": 0,
+      "entries_cited": 3
+    }
+  ],
+  "claims_fetched_at": "2026-11-29T03:51:40.542Z"
+}

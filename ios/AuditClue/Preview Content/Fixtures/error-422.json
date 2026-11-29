@@ -1,0 +1,9 @@
+{
+  "errors": [
+    {
+      "index": 0,
+      "field": "reasoning",
+      "message": "Reasoning has 5 characters; 50..4000 required."
+    }
+  ]
+}

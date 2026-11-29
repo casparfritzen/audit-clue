@@ -1,0 +1,15 @@
+{
+  "verified": true,
+  "receipts": [
+    {
+      "index": 0,
+      "name": "Callum E. Northwood",
+      "employee_id": "685615",
+      "outcome": "correct",
+      "accusation_id": "acc_bc6073f9",
+      "entries_matched": 1,
+      "entries_cited": 1,
+      "message": "Cortea confirmed the culprit."
+    }
+  ]
+}

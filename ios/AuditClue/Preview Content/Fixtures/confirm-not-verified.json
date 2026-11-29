@@ -1,0 +1,15 @@
+{
+  "verified": false,
+  "receipts": [
+    {
+      "index": 0,
+      "name": "Callum E. Northwood",
+      "employee_id": "685615",
+      "outcome": "not_sent",
+      "accusation_id": null,
+      "entries_matched": null,
+      "entries_cited": 1,
+      "message": "OTP not verified. Nothing was sent to Cortea."
+    }
+  ]
+}

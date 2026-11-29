@@ -1,0 +1,198 @@
+{
+  "leads": [
+    {
+      "lead_id": "L-a91c4e02",
+      "title": "Duplicate invoice re-paid to an altered remittance account",
+      "typologies": [
+        "duplicate_double_paid_invoice"
+      ],
+      "entity": {
+        "id": "SUP-00418",
+        "name": "Vexford Security LLC",
+        "kind": "supplier"
+      },
+      "ledger_actors": [
+        {
+          "person_id": "P-2422",
+          "employee_id": "612422",
+          "name": "Mei P. Hartson",
+          "title": "AP Specialist",
+          "department": "Finance",
+          "ledger_role": "preparer"
+        },
+        {
+          "person_id": "P-0118",
+          "employee_id": "640118",
+          "name": "Clara Merwell",
+          "title": "AP Supervisor",
+          "department": "Finance",
+          "ledger_role": "approver"
+        }
+      ],
+      "entry_count": 3,
+      "exposure_amount": 31014.83,
+      "held_entry_count": 1,
+      "state": "actor_named",
+      "named_actor": {
+        "person_id": "P-5615",
+        "employee_id": "685615",
+        "name": "Callum E. Northwood",
+        "title": "Production Dept Manager",
+        "department": "Production"
+      },
+      "cleared_reason": null
+    },
+    {
+      "lead_id": "L-b40f19d3",
+      "title": "Year-end sales invoiced before dispatch, reversed in January",
+      "typologies": [
+        "revenue_cutoff_reversal"
+      ],
+      "entity": {
+        "id": "CUS-00291",
+        "name": "Brightmoor Industrial Supply",
+        "kind": "customer"
+      },
+      "ledger_actors": [
+        {
+          "person_id": "P-5902",
+          "employee_id": "655902",
+          "name": "Laura Winwood",
+          "title": "AR Clerk",
+          "department": "Finance",
+          "ledger_role": "preparer"
+        },
+        {
+          "person_id": "P-1344",
+          "employee_id": "671344",
+          "name": "Aisha Blackwick",
+          "title": "GL Accountant",
+          "department": "Finance",
+          "ledger_role": "approver"
+        }
+      ],
+      "entry_count": 5,
+      "exposure_amount": 184620,
+      "held_entry_count": 0,
+      "state": "no_docs",
+      "named_actor": null,
+      "cleared_reason": null
+    },
+    {
+      "lead_id": "L-c82e7a11",
+      "title": "Fast-pay supplier with an undisclosed employee shareholder",
+      "typologies": [
+        "fast_pay_terms_violation"
+      ],
+      "entity": {
+        "id": "SUP-00733",
+        "name": "Quorport Consulting Inc",
+        "kind": "supplier"
+      },
+      "ledger_actors": [
+        {
+          "person_id": "P-3871",
+          "employee_id": "623871",
+          "name": "Kofi Mercombe",
+          "title": "AP Clerk",
+          "department": "Finance",
+          "ledger_role": "preparer"
+        },
+        {
+          "person_id": "P-8455",
+          "employee_id": "608455",
+          "name": "Cyrus Halworth",
+          "title": "Finance Manager",
+          "department": "Finance",
+          "ledger_role": "approver"
+        }
+      ],
+      "entry_count": 2,
+      "exposure_amount": 31150,
+      "held_entry_count": 1,
+      "state": "docs_held",
+      "named_actor": null,
+      "cleared_reason": null
+    },
+    {
+      "lead_id": "L-d53a90f8",
+      "title": "Expense claims just under the $500 second-approval threshold",
+      "typologies": [
+        "expense_threshold_structuring"
+      ],
+      "entity": {
+        "id": "530284",
+        "name": "Leslie K. Dunman",
+        "kind": "employee"
+      },
+      "ledger_actors": [
+        {
+          "person_id": "P-1344",
+          "employee_id": "671344",
+          "name": "Aisha Blackwick",
+          "title": "GL Accountant",
+          "department": "Finance",
+          "ledger_role": "preparer"
+        },
+        {
+          "person_id": "P-9306",
+          "employee_id": "519306",
+          "name": "Hollis T. Brenmoor",
+          "title": "Service Manager",
+          "department": "Service",
+          "ledger_role": "approver"
+        }
+      ],
+      "entry_count": 4,
+      "exposure_amount": 1954,
+      "held_entry_count": 1,
+      "state": "actor_named",
+      "named_actor": {
+        "person_id": "P-0284",
+        "employee_id": "530284",
+        "name": "Leslie K. Dunman",
+        "title": "Field Service Engineer",
+        "department": "Service"
+      },
+      "cleared_reason": null
+    }
+  ],
+  "lookalikes": [
+    {
+      "lead_id": "L-e11b20c4",
+      "title": "Supplier payments approved by a manager with a family interest",
+      "typologies": [
+        "related_party_supplier"
+      ],
+      "entity": {
+        "id": "SUP-00562",
+        "name": "Halden Tool & Die Co",
+        "kind": "supplier"
+      },
+      "ledger_actors": [
+        {
+          "person_id": "P-3871",
+          "employee_id": "623871",
+          "name": "Kofi Mercombe",
+          "title": "AP Clerk",
+          "department": "Finance",
+          "ledger_role": "preparer"
+        },
+        {
+          "person_id": "P-8455",
+          "employee_id": "608455",
+          "name": "Cyrus Halworth",
+          "title": "Finance Manager",
+          "department": "Finance",
+          "ledger_role": "approver"
+        }
+      ],
+      "entry_count": 3,
+      "exposure_amount": 27930,
+      "held_entry_count": 0,
+      "state": "lookalike",
+      "named_actor": null,
+      "cleared_reason": "records/disclosures/all.csv: Cyrus Halworth filed a disclosure for Halden Tool & Die Co (SUP-00562) on 02/03/2025, nature \"brother-in-law is owner\". Filed on <= posting_date for all 3 entries (earliest 03/18/2025)."
+    }
+  ]
+}

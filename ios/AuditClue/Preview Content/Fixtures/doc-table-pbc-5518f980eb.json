@@ -1,0 +1,30 @@
+{
+  "document_id": "pbc-5518f980eb",
+  "entry_number": "GJ-2025-0012766",
+  "filename": "entry_change_history-12766.csv",
+  "content_type": "text/csv",
+  "sha256": "df5f9e76cd1b75f5ae9d6efadbc01bf1c7f985ba852c2c2917e0dffea56efd1d",
+  "view": {
+    "kind": "table",
+    "meta": [
+      [
+        "Document",
+        "Entry change history"
+      ],
+      [
+        "Entry number",
+        "GJ-2025-0012766"
+      ]
+    ],
+    "columns": [
+      "Changed at",
+      "Changed by",
+      "Record",
+      "Field",
+      "Old value",
+      "New value"
+    ],
+    "rows": [],
+    "truncated": false
+  }
+}
